@@ -8,6 +8,7 @@ const MAX_BLOCKS = 10;
 const USER_AGENT = 'Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36';
 const SEPARATOR_TOKEN_PREFIX = '%1';
 const TOKEN_SUFFIX = '%';
+const BLOCK_BOUNDARY = '\n\n';
 
 function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
   assertFetch(fetchImpl);
@@ -155,7 +156,7 @@ function joinWithSeparators(texts) {
 
   let text = texts[0];
   for (let index = 1; index < texts.length; index += 1) {
-    text += separators[index - 1] + texts[index];
+    text += BLOCK_BOUNDARY + separators[index - 1] + BLOCK_BOUNDARY + texts[index];
   }
 
   return { text, separators };
@@ -192,7 +193,18 @@ function splitTranslatedText(translatedText, separators, expectedCount) {
     throw new KonnyakuError('translation-response-invalid');
   }
 
-  return results;
+  return results.map((result, index) => removeTransportBoundary(result, index, results.length));
+}
+
+function removeTransportBoundary(text, index, resultCount) {
+  let result = text;
+  if (index > 0) {
+    result = result.replace(/^(?:[ \t]*\r?\n){1,2}[ \t]*/u, '');
+  }
+  if (index < resultCount - 1) {
+    result = result.replace(/[ \t]*(?:\r?\n[ \t]*){1,2}$/u, '');
+  }
+  return result;
 }
 
 function readNormalTranslation(payload) {

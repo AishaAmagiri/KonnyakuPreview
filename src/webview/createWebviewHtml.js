@@ -108,7 +108,6 @@ function createWebviewHtml(webview) {
     <select id="target">
       <option value="ja">ja</option>
       <option value="en">en</option>
-      <option value="ko">ko</option>
       <option value="zh-CN">zh-CN</option>
       <option value="zh-TW">zh-TW</option>
     </select>
