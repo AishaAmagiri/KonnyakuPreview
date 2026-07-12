@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# VS Code extension outputs
+*.vsix
+.vscode-test/
+out/
+dist/
+build/
+coverage/
+
+# Generated preview files
+*.ja.preview.md
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local environment
+.env
+.env.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
