@@ -1,0 +1,124 @@
+'use strict';
+
+const { protectText, restoreProtectedText } = require('../markdown/protectedText');
+const {
+  createBatches,
+  splitTextSafely,
+  countCharacters,
+  HARD_MAX_BLOCKS,
+  HARD_MAX_CHARACTERS
+} = require('./createBatches');
+
+async function translateBlocks(blocks, provider, options = {}) {
+  if (!Array.isArray(blocks)) {
+    throw new TypeError('Markdown blocks must be an array.');
+  }
+  if (!provider || typeof provider.translateBatch !== 'function') {
+    throw new TypeError('Translation provider must implement translateBatch.');
+  }
+
+  throwIfAborted(options.signal);
+  const target = typeof options.target === 'string' && options.target ? options.target : 'ja';
+  const maxBlocks = getProviderLimit(provider.maxBlocks, HARD_MAX_BLOCKS);
+  const maxCharacters = getProviderLimit(provider.maxCharacters, HARD_MAX_CHARACTERS);
+  const blockParts = blocks.map(() => []);
+  const requestItems = [];
+
+  blocks.forEach((block, blockIndex) => {
+    validateBlock(block, blockIndex);
+    if (!block.translatable || block.text.length === 0) {
+      return;
+    }
+
+    const chunks = splitTextSafely(block.text, maxCharacters);
+    chunks.forEach((sourceText, chunkIndex) => {
+      const protectedChunk = protectText(sourceText, `${block.id}-${chunkIndex}`);
+      const part = {
+        id: block.id,
+        blockIndex,
+        chunkIndex,
+        chunkCount: chunks.length,
+        text: protectedChunk.text,
+        tokens: protectedChunk.tokens,
+        sourceCharacters: countCharacters(sourceText),
+        translatedText: sourceText
+      };
+      blockParts[blockIndex].push(part);
+
+      if (containsUnprotectedProse(protectedChunk.text, protectedChunk.tokens)) {
+        requestItems.push(part);
+      }
+    });
+  });
+
+  const batches = createBatches(requestItems, { maxBlocks, maxCharacters });
+  await Promise.all(batches.map(async (batch) => {
+    throwIfAborted(options.signal);
+    const translated = await provider.translateBatch(
+      batch.map((item) => item.text),
+      { target, signal: options.signal }
+    );
+    throwIfAborted(options.signal);
+    if (!Array.isArray(translated) || translated.length !== batch.length) {
+      throw new Error('Translation provider returned an unexpected number of results.');
+    }
+
+    translated.forEach((translatedText, index) => {
+      if (typeof translatedText !== 'string') {
+        throw new Error('Translation provider returned a non-text result.');
+      }
+      batch[index].translatedText = restoreProtectedText(translatedText, batch[index].tokens);
+    });
+  }));
+
+  throwIfAborted(options.signal);
+  return blocks.map((block, blockIndex) => {
+    const parts = blockParts[blockIndex];
+    const translatedText = parts.length === 0
+      ? block.text
+      : parts.sort((left, right) => left.chunkIndex - right.chunkIndex)
+        .map((part) => part.translatedText)
+        .join('');
+    return { ...block, translatedText };
+  });
+}
+
+function containsUnprotectedProse(text, tokens) {
+  let remaining = text;
+  for (const token of tokens) {
+    remaining = remaining.replace(token.placeholder, '');
+  }
+  return /[\p{L}\p{N}]/u.test(remaining);
+}
+
+function validateBlock(block, blockIndex) {
+  if (!block || (typeof block.id !== 'string' && typeof block.id !== 'number')) {
+    throw new TypeError(`Markdown block ${blockIndex} must have an id.`);
+  }
+  if (typeof block.text !== 'string') {
+    throw new TypeError(`Markdown block ${blockIndex} must have text.`);
+  }
+}
+
+function getProviderLimit(value, hardMaximum) {
+  if (value === undefined) {
+    return hardMaximum;
+  }
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError('Provider batch limits must be positive integers.');
+  }
+  return Math.min(value, hardMaximum);
+}
+
+function throwIfAborted(signal) {
+  if (signal && signal.aborted) {
+    const error = new Error('Translation was cancelled.');
+    error.name = 'AbortError';
+    error.code = 'ABORT_ERR';
+    throw error;
+  }
+}
+
+module.exports = {
+  translateBlocks
+};

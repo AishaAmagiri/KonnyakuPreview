@@ -1,0 +1,148 @@
+'use strict';
+
+function protectText(source, optionalNamespace) {
+  if (typeof source !== 'string') {
+    throw new TypeError('Protected source must be a string.');
+  }
+
+  const ranges = collectProtectedRanges(source);
+  if (ranges.length === 0) {
+    return { text: source, tokens: [] };
+  }
+
+  const namespace = createNamespace(source, optionalNamespace);
+  const tokens = [];
+  let protectedSource = '';
+  let cursor = 0;
+
+  for (const range of ranges) {
+    protectedSource += source.slice(cursor, range.start);
+    const placeholder = `\uE000KP_${namespace}_${tokens.length.toString(36)}\uE001`;
+    const value = source.slice(range.start, range.end);
+    tokens.push({
+      placeholder,
+      value,
+      index: tokens.length,
+      start: range.start,
+      end: range.end
+    });
+    protectedSource += placeholder;
+    cursor = range.end;
+  }
+  protectedSource += source.slice(cursor);
+
+  return { text: protectedSource, tokens };
+}
+
+function restoreProtectedText(translated, tokens) {
+  if (typeof translated !== 'string') {
+    throw new TypeError('Translated text must be a string.');
+  }
+  if (!Array.isArray(tokens)) {
+    throw new TypeError('Protected tokens must be an array.');
+  }
+
+  let previousPosition = -1;
+  for (const token of tokens) {
+    if (!token || typeof token.placeholder !== 'string' || typeof token.value !== 'string') {
+      throw new TypeError('A protected token is malformed.');
+    }
+    const firstPosition = translated.indexOf(token.placeholder);
+    if (firstPosition === -1) {
+      throw new Error('Translation omitted a protected value.');
+    }
+    if (translated.indexOf(token.placeholder, firstPosition + token.placeholder.length) !== -1) {
+      throw new Error('Translation duplicated a protected value.');
+    }
+    if (firstPosition < previousPosition) {
+      throw new Error('Translation reordered protected values.');
+    }
+    previousPosition = firstPosition;
+  }
+
+  let restored = translated;
+  for (const token of tokens) {
+    restored = restored.replace(token.placeholder, () => token.value);
+  }
+  return restored;
+}
+
+function collectProtectedRanges(source) {
+  const candidates = [];
+  const addMatches = (regularExpression, captureGroup) => {
+    regularExpression.lastIndex = 0;
+    let match;
+    while ((match = regularExpression.exec(source)) !== null) {
+      const groupIndex = captureGroup || 0;
+      const value = match[groupIndex];
+      if (value) {
+        const relativeStart = groupIndex === 0 ? 0 : match[0].lastIndexOf(value);
+        candidates.push({
+          start: match.index + relativeStart,
+          end: match.index + relativeStart + value.length
+        });
+      }
+      if (match[0].length === 0) {
+        regularExpression.lastIndex += 1;
+      }
+    }
+  };
+
+  // Protect complete prompt/tag lists before their individual words are considered.
+  addMatches(/^[ \t]*[a-z0-9_][a-z0-9_ ]*(?:[ \t]*,[ \t]*[a-z0-9_][a-z0-9_ ]*)+[ \t]*$/gm);
+  addMatches(/(`+)[\s\S]*?\1/g);
+  addMatches(/!?\[[^\]\n]*\]\(([^)\n]+)\)/g, 1);
+  addMatches(/^\s{0,3}\[[^\]\n]+\]:[ \t]*(\S+)/gm, 1);
+  addMatches(/<(?:(?:https?|mailto):[^>]+)>/gi);
+  addMatches(/<\/?[A-Za-z][^>]*>/g);
+  addMatches(/https?:\/\/[^\s\]\[<>"']*[^\s\]\[<>.,;:!?"')]/gi);
+  addMatches(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g);
+  addMatches(/(?:[A-Za-z]:\\|\\\\)[^\s<>:"|?*]+/g);
+  addMatches(/(?:~|\.{1,2})?\/(?:[\w.@+-]+\/)*[\w.@+-]+(?:\.[\w-]+)?/g);
+  addMatches(/\b[\w.-]+\.(?:c|cc|cpp|cs|css|go|h|hpp|html|java|js|json|jsx|md|mjs|py|rb|rs|sh|toml|ts|tsx|txt|xml|yaml|yml)\b/gi);
+  addMatches(/"(?:\\.|[^"\\])*"(?=[ \t]*:)/g);
+  addMatches(/\b[A-Za-z_$][\w$]*(?=[ \t]*\()/g);
+  addMatches(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9_]{1,}|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)\b/g);
+  addMatches(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[A-Za-z0-9:_-]+\b/g);
+  addMatches(/\b(?:git|gh|docker|kubectl|node|python3?|pip3?|cargo|go|dotnet|code)\s+[A-Za-z0-9][A-Za-z0-9:_-]*(?:\s+--?[A-Za-z0-9][A-Za-z0-9-]*)*/g);
+  addMatches(/(^|[\s(])(--?[A-Za-z0-9][A-Za-z0-9-]*)\b/g, 2);
+  addMatches(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);/gi);
+  addMatches(/\\[\\`*_[\]{}()#+.!>|~-]/g);
+  addMatches(/[*_~]{1,3}/g);
+  addMatches(/[\[\]{}|]/g);
+  addMatches(/\r\n|\n|\r/g);
+
+  candidates.sort((left, right) => left.start - right.start || right.end - left.end);
+  const selected = [];
+  let coveredUntil = -1;
+  for (const candidate of candidates) {
+    if (candidate.start >= coveredUntil) {
+      selected.push(candidate);
+      coveredUntil = candidate.end;
+    }
+  }
+  return selected;
+}
+
+function createNamespace(source, requestedNamespace) {
+  const rawNamespace = requestedNamespace === undefined ? hashText(source) : String(requestedNamespace);
+  let namespace = rawNamespace.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) || 'text';
+  while (source.includes(`\uE000KP_${namespace}_`)) {
+    namespace += '_x';
+  }
+  return namespace;
+}
+
+function hashText(text) {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+module.exports = {
+  protectText,
+  restoreProtectedText
+};

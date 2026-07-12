@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Development-only checks and fixtures
+.development/
+
 # VS Code extension outputs
 *.vsix
 .vscode-test/
