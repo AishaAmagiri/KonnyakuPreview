@@ -39,14 +39,18 @@ function protectText(source, tokenAllocator) {
   return { text: protectedSource, tokens };
 }
 
-function restoreProtectedText(translated, tokens) {
+function restoreProtectedText(translated, tokens, options = {}) {
   if (typeof translated !== 'string') {
     throw new TypeError('Translated text must be a string.');
   }
   if (!Array.isArray(tokens)) {
     throw new TypeError('Protected tokens must be an array.');
   }
+  if (!options || typeof options !== 'object') {
+    throw new TypeError('Protected restoration options must be an object.');
+  }
 
+  const allowReordered = options.allowReordered === true;
   let previousPosition = -1;
   for (const token of tokens) {
     if (!token || typeof token.placeholder !== 'string' || typeof token.value !== 'string') {
@@ -59,7 +63,7 @@ function restoreProtectedText(translated, tokens) {
     if (translated.indexOf(token.placeholder, firstPosition + token.placeholder.length) !== -1) {
       throw new Error('Translation duplicated a protected value.');
     }
-    if (firstPosition < previousPosition) {
+    if (!allowReordered && firstPosition < previousPosition) {
       throw new Error('Translation reordered protected values.');
     }
     previousPosition = firstPosition;

@@ -56,6 +56,11 @@ async function translateBlocks(blocks, provider, options = {}) {
     });
   });
 
+  const allProtectedPlaceholders = blockParts.flatMap((parts) => (
+    parts.flatMap((part) => part.tokens.map((token) => token.placeholder))
+  ));
+  const allowReorderedProtectedValues = provider.id === 'normal';
+
   const getBatchCharacterCount = typeof provider.getBatchCharacterCount === 'function'
     ? (batch) => provider.getBatchCharacterCount(
       batch.map((item) => item.text),
@@ -88,7 +93,16 @@ async function translateBlocks(blocks, provider, options = {}) {
       if (typeof translatedText !== 'string') {
         throw new Error('Translation provider returned a non-text result.');
       }
-      batch[index].translatedText = restoreProtectedText(translatedText, batch[index].tokens);
+      assertProtectedTokenOwnership(
+        translatedText,
+        batch[index].tokens,
+        allProtectedPlaceholders
+      );
+      batch[index].translatedText = restoreProtectedText(
+        translatedText,
+        batch[index].tokens,
+        { allowReordered: allowReorderedProtectedValues }
+      );
     });
   }));
 
@@ -102,6 +116,15 @@ async function translateBlocks(blocks, provider, options = {}) {
         .join('');
     return { ...block, translatedText };
   });
+}
+
+function assertProtectedTokenOwnership(translatedText, ownedTokens, allPlaceholders) {
+  const ownedPlaceholders = new Set(ownedTokens.map((token) => token.placeholder));
+  for (const placeholder of allPlaceholders) {
+    if (!ownedPlaceholders.has(placeholder) && translatedText.includes(placeholder)) {
+      throw new Error('Translation moved a protected value across blocks or chunks.');
+    }
+  }
 }
 
 function containsUnprotectedProse(text, tokens) {
