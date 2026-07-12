@@ -1,6 +1,10 @@
 'use strict';
 
-const { protectText, restoreProtectedText } = require('../markdown/protectedText');
+const {
+  createProtectedTokenAllocator,
+  protectText,
+  restoreProtectedText
+} = require('../markdown/protectedText');
 const {
   createBatches,
   splitTextSafely,
@@ -23,6 +27,7 @@ async function translateBlocks(blocks, provider, options = {}) {
   const maxCharacters = getProviderLimit(provider.maxCharacters, HARD_MAX_CHARACTERS);
   const blockParts = blocks.map(() => []);
   const requestItems = [];
+  const tokenAllocator = createProtectedTokenAllocator(blocks.map((block) => block.text));
 
   blocks.forEach((block, blockIndex) => {
     validateBlock(block, blockIndex);
@@ -32,7 +37,7 @@ async function translateBlocks(blocks, provider, options = {}) {
 
     const chunks = splitTextSafely(block.text, maxCharacters);
     chunks.forEach((sourceText, chunkIndex) => {
-      const protectedChunk = protectText(sourceText, `${block.id}-${chunkIndex}`);
+      const protectedChunk = protectText(sourceText, tokenAllocator);
       const part = {
         id: block.id,
         blockIndex,
@@ -51,12 +56,28 @@ async function translateBlocks(blocks, provider, options = {}) {
     });
   });
 
-  const batches = createBatches(requestItems, { maxBlocks, maxCharacters });
+  const getBatchCharacterCount = typeof provider.getBatchCharacterCount === 'function'
+    ? (batch) => provider.getBatchCharacterCount(
+      batch.map((item) => item.text),
+      batch.map((item) => item.tokens.map((token) => token.placeholder))
+    )
+    : undefined;
+  const batches = createBatches(requestItems, {
+    maxBlocks,
+    maxCharacters,
+    getBatchCharacterCount
+  });
   await Promise.all(batches.map(async (batch) => {
     throwIfAborted(options.signal);
     const translated = await provider.translateBatch(
       batch.map((item) => item.text),
-      { target, signal: options.signal }
+      {
+        target,
+        signal: options.signal,
+        protectedTokens: batch.map((item) => (
+          item.tokens.map((token) => token.placeholder)
+        ))
+      }
     );
     throwIfAborted(options.signal);
     if (!Array.isArray(translated) || translated.length !== batch.length) {

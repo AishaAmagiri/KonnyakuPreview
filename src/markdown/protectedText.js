@@ -1,6 +1,9 @@
 'use strict';
 
-function protectText(source, optionalNamespace) {
+const PROTECTED_TOKEN_PREFIX = '%0';
+const TOKEN_SUFFIX = '%';
+
+function protectText(source, tokenAllocator) {
   if (typeof source !== 'string') {
     throw new TypeError('Protected source must be a string.');
   }
@@ -10,14 +13,16 @@ function protectText(source, optionalNamespace) {
     return { text: source, tokens: [] };
   }
 
-  const namespace = createNamespace(source, optionalNamespace);
   const tokens = [];
+  const allocator = isTokenAllocator(tokenAllocator)
+    ? tokenAllocator
+    : createProtectedTokenAllocator([source]);
   let protectedSource = '';
   let cursor = 0;
 
   for (const range of ranges) {
     protectedSource += source.slice(cursor, range.start);
-    const placeholder = `\uE000KP_${namespace}_${tokens.length.toString(36)}\uE001`;
+    const placeholder = allocator.allocate();
     const value = source.slice(range.start, range.end);
     tokens.push({
       placeholder,
@@ -124,25 +129,33 @@ function collectProtectedRanges(source) {
   return selected;
 }
 
-function createNamespace(source, requestedNamespace) {
-  const rawNamespace = requestedNamespace === undefined ? hashText(source) : String(requestedNamespace);
-  let namespace = rawNamespace.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) || 'text';
-  while (source.includes(`\uE000KP_${namespace}_`)) {
-    namespace += '_x';
+function createProtectedTokenAllocator(reservedSources = []) {
+  const sources = Array.isArray(reservedSources) ? reservedSources : [reservedSources];
+  if (sources.some((source) => typeof source !== 'string')) {
+    throw new TypeError('Reserved protected-token sources must be strings.');
   }
-  return namespace;
+
+  let nextTokenIndex = 0;
+  return Object.freeze({
+    allocate() {
+      while (Number.isSafeInteger(nextTokenIndex)) {
+        const token = `${PROTECTED_TOKEN_PREFIX}${nextTokenIndex}${TOKEN_SUFFIX}`;
+        nextTokenIndex += 1;
+        if (sources.every((source) => !source.includes(token))) {
+          return token;
+        }
+      }
+      throw new RangeError('The protected token space was exhausted.');
+    }
+  });
 }
 
-function hashText(text) {
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
+function isTokenAllocator(value) {
+  return Boolean(value && typeof value.allocate === 'function');
 }
 
 module.exports = {
+  createProtectedTokenAllocator,
   protectText,
   restoreProtectedText
 };

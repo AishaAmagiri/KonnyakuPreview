@@ -10,6 +10,7 @@ function createBatches(items, options = {}) {
 
   const maxBlocks = normalizeLimit(options.maxBlocks, HARD_MAX_BLOCKS, 'maxBlocks');
   const maxCharacters = normalizeLimit(options.maxCharacters, HARD_MAX_CHARACTERS, 'maxCharacters');
+  const getBatchCharacterCount = normalizeBatchMeasure(options.getBatchCharacterCount);
   const expandedItems = [];
 
   for (const item of items) {
@@ -38,19 +39,26 @@ function createBatches(items, options = {}) {
 
   const batches = [];
   let currentBatch = [];
-  let currentCharacters = 0;
 
   for (const item of expandedItems) {
-    const characterCount = getItemCharacterCount(item);
-    const exceedsBlockLimit = currentBatch.length >= maxBlocks;
-    const exceedsCharacterLimit = currentBatch.length > 0 && currentCharacters + characterCount > maxCharacters;
-    if (exceedsBlockLimit || exceedsCharacterLimit) {
+    if (currentBatch.length >= maxBlocks) {
       batches.push(currentBatch);
       currentBatch = [];
-      currentCharacters = 0;
     }
-    currentBatch.push(item);
-    currentCharacters += characterCount;
+
+    const candidateBatch = [...currentBatch, item];
+    if (measureBatch(candidateBatch, getBatchCharacterCount) > maxCharacters) {
+      if (currentBatch.length === 0) {
+        throw new RangeError('A single translation item exceeds the effective request limit.');
+      }
+      batches.push(currentBatch);
+      currentBatch = [item];
+      if (measureBatch(currentBatch, getBatchCharacterCount) > maxCharacters) {
+        throw new RangeError('A single translation item exceeds the effective request limit.');
+      }
+    } else {
+      currentBatch = candidateBatch;
+    }
   }
 
   if (currentBatch.length > 0) {
@@ -122,6 +130,27 @@ function validateItem(item) {
 
 function getItemCharacterCount(item) {
   return item.sourceCharacters === undefined ? countCharacters(item.text) : item.sourceCharacters;
+}
+
+function normalizeBatchMeasure(value) {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'function') {
+    throw new TypeError('getBatchCharacterCount must be a function when provided.');
+  }
+  return value;
+}
+
+function measureBatch(batch, getBatchCharacterCount) {
+  const characterCount = getBatchCharacterCount
+    ? getBatchCharacterCount(batch)
+    : batch.reduce((total, item) => total + getItemCharacterCount(item), 0);
+
+  if (!Number.isInteger(characterCount) || characterCount < 0) {
+    throw new TypeError('The effective batch character count must be a non-negative integer.');
+  }
+  return characterCount;
 }
 
 module.exports = {

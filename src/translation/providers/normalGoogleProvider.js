@@ -4,15 +4,25 @@ const { KonnyakuError } = require('../../errors/errorHandling');
 
 const TRANSLATE_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 const MAX_CHARACTERS = 4000;
-const MAX_BLOCKS = 100;
+const MAX_BLOCKS = 10;
 const USER_AGENT = 'Mozilla/5.0 Chrome/124.0.0.0 Safari/537.36';
+const SEPARATOR_TOKEN_PREFIX = '%1';
+const TOKEN_SUFFIX = '%';
 
 function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
   assertFetch(fetchImpl);
 
   return Object.freeze({
     id: 'normal',
+    maxBlocks: MAX_BLOCKS,
     maxCharacters: MAX_CHARACTERS,
+
+    getBatchCharacterCount(texts, protectedTokenGroups) {
+      validateTexts(texts);
+      const tokenGroups = normalizeProtectedTokenGroups(texts, protectedTokenGroups);
+      const preparedTexts = wrapProtectedTokens(texts, tokenGroups);
+      return countCharacters(joinWithSeparators(preparedTexts).text);
+    },
 
     async translateBatch(texts, options = {}) {
       validateBatch(texts, options.target);
@@ -25,7 +35,12 @@ function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
         return [''];
       }
 
-      const joined = joinWithSeparators(texts);
+      const tokenGroups = normalizeProtectedTokenGroups(texts, options.protectedTokens);
+      const preparedTexts = wrapProtectedTokens(texts, tokenGroups);
+      const joined = joinWithSeparators(preparedTexts);
+      if (countCharacters(joined.text) > MAX_CHARACTERS) {
+        throw new KonnyakuError('invalid-request');
+      }
       const url = new URL(TRANSLATE_ENDPOINT);
       url.searchParams.set('client', 'gtx');
       url.searchParams.set('sl', 'auto');
@@ -66,24 +81,77 @@ function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
       }
 
       const translatedText = readNormalTranslation(payload);
-      return splitTranslatedText(translatedText, joined.separators, texts.length);
+      return splitTranslatedText(translatedText, joined.separators, texts.length)
+        .map((text) => removeProtectedTokenWrappers(text));
     },
   });
 }
 
+function normalizeProtectedTokenGroups(texts, protectedTokenGroups) {
+  if (protectedTokenGroups === undefined) {
+    return texts.map(() => []);
+  }
+  if (
+    !Array.isArray(protectedTokenGroups)
+    || protectedTokenGroups.length !== texts.length
+    || protectedTokenGroups.some((group) => (
+      !Array.isArray(group)
+      || group.some((token) => typeof token !== 'string' || token.length === 0)
+      || new Set(group).size !== group.length
+    ))
+  ) {
+    throw new KonnyakuError('invalid-request');
+  }
+  return protectedTokenGroups;
+}
+
+function wrapProtectedTokens(texts, protectedTokenGroups) {
+  return texts.map((text, textIndex) => {
+    let preparedText = text;
+    for (const token of protectedTokenGroups[textIndex]) {
+      const firstPosition = preparedText.indexOf(token);
+      if (
+        firstPosition < 0
+        || preparedText.indexOf(token, firstPosition + token.length) !== -1
+      ) {
+        throw new KonnyakuError('invalid-request');
+      }
+      preparedText = preparedText.replace(
+        token,
+        () => `<span translate="no">${token}</span>`
+      );
+    }
+    return preparedText;
+  });
+}
+
+function removeProtectedTokenWrappers(text) {
+  const unwrappedText = text.replace(/<\/?span\b[^>]*>/giu, '');
+  if (/&lt;\/?span\b/iu.test(unwrappedText)) {
+    throw new KonnyakuError('translation-response-invalid');
+  }
+  return unwrappedText;
+}
+
 function joinWithSeparators(texts) {
+  if (texts.length === 0) {
+    return { text: '', separators: [] };
+  }
+
   const source = texts.join('');
-  let namespaceIndex = 0;
-  let namespace;
+  const separators = [];
+  let candidateIndex = 0;
 
-  do {
-    namespace = `kp${namespaceIndex.toString(36)}`;
-    namespaceIndex += 1;
-  } while (source.includes(`\uE000${namespace}:`));
-
-  const separators = texts.slice(1).map(
-    (_, index) => `\uE000${namespace}:${index.toString(36)}\uE001`,
-  );
+  for (let separatorIndex = 1; separatorIndex < texts.length; separatorIndex += 1) {
+    while (true) {
+      const separator = `${SEPARATOR_TOKEN_PREFIX}${candidateIndex}${TOKEN_SUFFIX}`;
+      candidateIndex += 1;
+      if (!source.includes(separator)) {
+        separators.push(separator);
+        break;
+      }
+    }
+  }
 
   let text = texts[0];
   for (let index = 1; index < texts.length; index += 1) {
@@ -94,19 +162,30 @@ function joinWithSeparators(texts) {
 }
 
 function splitTranslatedText(translatedText, separators, expectedCount) {
-  const results = [];
-  let cursor = 0;
+  const separatorPositions = [];
+  let previousPosition = -1;
 
   for (const separator of separators) {
-    const separatorIndex = translatedText.indexOf(separator, cursor);
+    const separatorIndex = translatedText.indexOf(separator);
     if (separatorIndex < 0) {
       throw new KonnyakuError('translation-response-invalid');
     }
-
-    results.push(translatedText.slice(cursor, separatorIndex));
-    cursor = separatorIndex + separator.length;
+    if (
+      translatedText.indexOf(separator, separatorIndex + separator.length) !== -1
+      || separatorIndex <= previousPosition
+    ) {
+      throw new KonnyakuError('translation-response-invalid');
+    }
+    separatorPositions.push(separatorIndex);
+    previousPosition = separatorIndex;
   }
 
+  const results = [];
+  let cursor = 0;
+  separatorPositions.forEach((separatorPosition, index) => {
+    results.push(translatedText.slice(cursor, separatorPosition));
+    cursor = separatorPosition + separators[index].length;
+  });
   results.push(translatedText.slice(cursor));
 
   if (results.length !== expectedCount) {
@@ -140,15 +219,30 @@ function readNormalTranslation(payload) {
 
 function validateBatch(texts, target) {
   if (
-    !Array.isArray(texts)
-    || texts.length > MAX_BLOCKS
-    || texts.some((text) => typeof text !== 'string')
-    || texts.reduce((total, text) => total + text.length, 0) > MAX_CHARACTERS
+    !isValidTexts(texts)
     || typeof target !== 'string'
     || target.length === 0
   ) {
     throw new KonnyakuError('invalid-request');
   }
+}
+
+function validateTexts(texts) {
+  if (!isValidTexts(texts)) {
+    throw new KonnyakuError('invalid-request');
+  }
+}
+
+function isValidTexts(texts) {
+  return (
+    Array.isArray(texts)
+    && texts.length <= MAX_BLOCKS
+    && texts.every((text) => typeof text === 'string')
+  );
+}
+
+function countCharacters(text) {
+  return Array.from(text).length;
 }
 
 function assertFetch(fetchImpl) {
