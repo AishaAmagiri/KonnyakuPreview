@@ -67,8 +67,13 @@ function createWebviewHtml(webview) {
       transition: background-color 100ms linear, box-shadow 100ms linear;
     }
     .block.selection-highlight {
-      background: var(--vscode-editor-selectionHighlightBackground);
+      color: var(--vscode-editor-selectionForeground, var(--vscode-editor-foreground));
+      background: var(--vscode-editor-selectionBackground);
       box-shadow: inset 3px 0 var(--vscode-focusBorder);
+    }
+    .block.selection-highlight .list-marker,
+    .block.selection-highlight a {
+      color: var(--vscode-editor-selectionForeground, var(--vscode-editor-foreground));
     }
     .generic-line {
       min-height: 1.6em;

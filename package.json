@@ -23,7 +23,10 @@
         "command": "konnyakuPreview.open",
         "title": "Konnyaku Preview: Open",
         "category": "Konnyaku Preview",
-        "icon": "$(globe)"
+        "icon": {
+          "light": "assets/konnyaku-light.svg",
+          "dark": "assets/konnyaku-dark.svg"
+        }
       },
       {
         "command": "konnyakuPreview.setGoogleBasicApiKey",
