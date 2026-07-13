@@ -15,6 +15,7 @@ const ERROR_MESSAGES = Object.freeze({
   'credential-write-failed': 'The Google Translation API key could not be saved to secure storage.',
   'credential-delete-failed': 'The Google Translation API key could not be deleted from secure storage.',
   'invalid-preference': 'The selected translation setting is not supported.',
+  'target-languages-configuration-invalid': 'The target-language setting is invalid. Using Japanese and English.',
   [DEFAULT_ERROR_CODE]: 'An unexpected error prevented Konnyaku Preview from updating.',
 });
 

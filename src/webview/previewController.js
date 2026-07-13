@@ -87,6 +87,15 @@ class PreviewController {
     }
   }
 
+  async updateTargetLanguages(targetLanguages) {
+    const before = this.currentPreferenceKey();
+    this.preferences.replaceTargetLanguages(targetLanguages);
+    this.sendState();
+    if (before !== this.currentPreferenceKey() && this.current && this.current.document) {
+      await this.translateDocument(this.current.document);
+    }
+  }
+
   markDocumentDirty(document) {
     if (!this.isCurrentDocument(document) || !document.isDirty) {
       return;
@@ -308,6 +317,7 @@ class PreviewController {
       type: 'state',
       target: state.target,
       mode: state.mode,
+      targetLanguages: this.preferences.getTargetLanguages(),
       sourceName: this.current ? this.current.sourceName : ''
     });
   }

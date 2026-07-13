@@ -105,12 +105,7 @@ function createWebviewHtml(webview) {
 <body>
   <div class="toolbar" aria-label="Translation settings">
     <label for="target">Language</label>
-    <select id="target">
-      <option value="ja">ja</option>
-      <option value="en">en</option>
-      <option value="zh-CN">zh-CN</option>
-      <option value="zh-TW">zh-TW</option>
-    </select>
+    <select id="target"></select>
     <label for="mode">Mode</label>
     <select id="mode">
       <option value="normal">normal</option>
@@ -135,6 +130,19 @@ function createWebviewHtml(webview) {
     modeSelect.addEventListener('change', () => {
       vscode.postMessage({ type: 'setPreference', mode: modeSelect.value });
     });
+
+    function setTargetLanguages(values, selectedTarget) {
+      const fragment = document.createDocumentFragment();
+      for (const value of Array.isArray(values) ? values : []) {
+        if (typeof value !== 'string') continue;
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        fragment.append(option);
+      }
+      targetSelect.replaceChildren(fragment);
+      targetSelect.value = selectedTarget;
+    }
 
     function appendTextWithBreaks(parent, value) {
       const pieces = String(value).split('\\n');
@@ -246,7 +254,7 @@ function createWebviewHtml(webview) {
     window.addEventListener('message', (event) => {
       const message = event.data || {};
       if (message.type === 'state') {
-        targetSelect.value = message.target;
+        setTargetLanguages(message.targetLanguages, message.target);
         modeSelect.value = message.mode;
         sourceName.textContent = message.sourceName || '';
       } else if (message.type === 'loading') {

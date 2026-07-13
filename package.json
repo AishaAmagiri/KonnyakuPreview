@@ -44,6 +44,24 @@
           "group": "navigation@100"
         }
       ]
+    },
+    "configuration": {
+      "title": "Konnyaku Preview",
+      "properties": {
+        "konnyakuPreview.targetLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "ja",
+            "en"
+          ],
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Target languages shown in the Konnyaku Preview language selector."
+        }
+      }
     }
   }
 }

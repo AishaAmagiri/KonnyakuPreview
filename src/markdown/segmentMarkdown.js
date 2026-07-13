@@ -35,7 +35,7 @@ function segmentMarkdown(markdown) {
       endLineExclusive: definition.endLineExclusive,
       text,
       translatable: definition.translatable === undefined
-        ? hasTranslatableProse(text)
+        ? hasProseCandidate(text)
         : definition.translatable,
       prefix: definition.prefix || '',
       suffix: definition.suffix || '',
@@ -99,7 +99,7 @@ function segmentMarkdown(markdown) {
         startLine,
         endLineExclusive,
         text: body,
-        translatable: isTextFence && hasTranslatableProse(body),
+        translatable: isTextFence && hasProseCandidate(body),
         prefix: `${line}\n`,
         suffix,
         marker: fence.marker,
@@ -222,7 +222,7 @@ function segmentMarkdown(markdown) {
         startLine: lineIndex,
         endLineExclusive: lineIndex + 1,
         text: line,
-        translatable: !isTableDelimiter(line) && hasTranslatableProse(line),
+        translatable: !isTableDelimiter(line) && hasProseCandidate(line),
         source: line
       });
       lineIndex += 1;
@@ -309,14 +309,9 @@ function isTableDelimiter(line) {
   return /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
 }
 
-function hasTranslatableProse(text) {
+function hasProseCandidate(text) {
   const value = text.trim();
-  if (!value || !/[\p{L}\p{N}]/u.test(value)) {
-    return false;
-  }
-  const hasJapanese = /[\u3040-\u30ff\u3400-\u9fff]/u.test(value);
-  const hasNonJapaneseLetters = /[A-Za-z\u00c0-\u02af\uac00-\ud7af]/u.test(value);
-  return !hasJapanese || hasNonJapaneseLetters;
+  return Boolean(value && /[\p{L}\p{N}]/u.test(value));
 }
 
 module.exports = {

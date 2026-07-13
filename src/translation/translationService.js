@@ -50,7 +50,7 @@ async function translateBlocks(blocks, provider, options = {}) {
       };
       blockParts[blockIndex].push(part);
 
-      if (containsUnprotectedProse(protectedChunk.text, protectedChunk.tokens)) {
+      if (containsUnprotectedProse(protectedChunk.text, protectedChunk.tokens, target)) {
         requestItems.push(part);
       }
     });
@@ -127,12 +127,22 @@ function assertProtectedTokenOwnership(translatedText, ownedTokens, allPlacehold
   }
 }
 
-function containsUnprotectedProse(text, tokens) {
+function containsUnprotectedProse(text, tokens, target) {
   let remaining = text;
   for (const token of tokens) {
     remaining = remaining.replace(token.placeholder, '');
   }
-  return /[\p{L}\p{N}]/u.test(remaining);
+  const value = remaining.trim();
+  if (!/[\p{L}\p{N}]/u.test(value)) {
+    return false;
+  }
+  if (target !== 'ja') {
+    return true;
+  }
+
+  const hasJapanese = /[\u3040-\u30ff\u3400-\u9fff]/u.test(value);
+  const hasNonJapaneseLetters = /[A-Za-z\u00c0-\u02af\uac00-\ud7af]/u.test(value);
+  return !hasJapanese || hasNonJapaneseLetters;
 }
 
 function validateBlock(block, blockIndex) {

@@ -1,22 +1,14 @@
 'use strict';
 
 const { KonnyakuError } = require('../errors/errorHandling');
+const {
+  DEFAULT_TARGET_LANGUAGES,
+  canonicalizeLanguageCode,
+  normalizeTargetLanguages
+} = require('./targetLanguageSettings');
 
-const ALLOWED_TARGETS = Object.freeze(['ja', 'en', 'zh-CN', 'zh-TW']);
 const ALLOWED_MODES = Object.freeze(['normal', 'cloud']);
 const SETTINGS_KEY = 'konnyakuPreview.translationPreferences';
-
-function normalizeTarget(value) {
-  if (value === 'ko') {
-    return 'ja';
-  }
-
-  if (!ALLOWED_TARGETS.includes(value)) {
-    throw new KonnyakuError('invalid-preference');
-  }
-
-  return value;
-}
 
 function validateMode(value) {
   if (!ALLOWED_MODES.includes(value)) {
@@ -26,8 +18,9 @@ function validateMode(value) {
   return value;
 }
 
-function createTranslationPreferences(savedState = {}) {
-  let target = normalizeTarget(savedState.target === undefined ? 'ja' : savedState.target);
+function createTranslationPreferences(savedState = {}, configuredTargets = DEFAULT_TARGET_LANGUAGES) {
+  let targetLanguages = normalizeTargetLanguages(configuredTargets).languages;
+  let target = normalizeSavedTarget(savedState.target, targetLanguages);
   let mode = validateMode(savedState.mode === undefined ? 'normal' : savedState.mode);
 
   function getState() {
@@ -37,8 +30,26 @@ function createTranslationPreferences(savedState = {}) {
   return Object.freeze({
     getState,
 
+    getTargetLanguages() {
+      return Object.freeze([...targetLanguages]);
+    },
+
     setTarget(value) {
-      target = normalizeTarget(value);
+      const canonical = canonicalizeLanguageCode(value);
+      if (canonical === 'ko' && !targetLanguages.includes(canonical)) {
+        target = fallbackTarget(targetLanguages);
+        return getState();
+      }
+      if (!canonical || !targetLanguages.includes(canonical)) {
+        throw new KonnyakuError('invalid-preference');
+      }
+      target = canonical;
+      return getState();
+    },
+
+    replaceTargetLanguages(value) {
+      targetLanguages = normalizeTargetLanguages(value).languages;
+      target = normalizeSavedTarget(target, targetLanguages);
       return getState();
     },
 
@@ -53,8 +64,18 @@ function createTranslationPreferences(savedState = {}) {
   });
 }
 
+function normalizeSavedTarget(value, targetLanguages) {
+  const canonical = canonicalizeLanguageCode(value === undefined ? 'ja' : value);
+  return canonical && targetLanguages.includes(canonical)
+    ? canonical
+    : fallbackTarget(targetLanguages);
+}
+
+function fallbackTarget(targetLanguages) {
+  return targetLanguages.includes('ja') ? 'ja' : targetLanguages[0];
+}
+
 module.exports = {
   ALLOWED_MODES,
-  ALLOWED_TARGETS,
   createTranslationPreferences,
 };
