@@ -3,7 +3,7 @@
 const DEFAULT_ERROR_CODE = 'unexpected';
 
 const ERROR_MESSAGES = Object.freeze({
-  'markdown-source-required': 'Open a Markdown editor before running Konnyaku Preview.',
+  'text-editor-required': 'Open a document in VS Code\'s normal text editor before running Konnyaku Preview.',
   'invalid-request': 'The translation request was invalid.',
   'provider-unavailable': 'The selected translation service is unavailable.',
   'translation-request-failed': 'The translation service request failed.',

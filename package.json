@@ -1,7 +1,7 @@
 {
   "name": "konnyaku-preview",
   "displayName": "Konnyaku Preview",
-  "description": "A VS Code Markdown extension for read-only Japanese translation preview.",
+  "description": "A VS Code extension for read-only translation previews of text-editor documents.",
   "version": "0.1.0",
   "publisher": "AishaAmagiri",
   "private": true,
@@ -40,7 +40,6 @@
       "editor/title": [
         {
           "command": "konnyakuPreview.open",
-          "when": "resourceLangId == markdown",
           "group": "navigation@100"
         }
       ]

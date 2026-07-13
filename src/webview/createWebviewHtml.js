@@ -70,6 +70,11 @@ function createWebviewHtml(webview) {
       background: var(--vscode-editor-selectionHighlightBackground);
       box-shadow: inset 3px 0 var(--vscode-focusBorder);
     }
+    .generic-line {
+      min-height: 1.6em;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
     h1, h2, h3, h4, h5, h6 { line-height: 1.25; }
     h1, h2 { padding-bottom: 0.25em; border-bottom: 1px solid var(--vscode-panel-border); }
     p { margin: 0.75em 0; white-space: pre-wrap; }
@@ -113,7 +118,7 @@ function createWebviewHtml(webview) {
     </select>
     <span id="source-name" class="source-name"></span>
   </div>
-  <div id="status" class="status">Open a saved Markdown file to begin.</div>
+  <div id="status" class="status">Open a text document to begin.</div>
   <main id="document" class="document" aria-live="polite"></main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
@@ -202,7 +207,11 @@ function createWebviewHtml(webview) {
 
     function createBlock(block) {
       let element;
-      if (block.kind === 'heading') {
+      if (block.kind === 'genericLine') {
+        element = document.createElement('div');
+        element.className = 'generic-line';
+        element.textContent = block.text || '';
+      } else if (block.kind === 'heading') {
         const level = Math.min(6, Math.max(1, Number(block.level) || 1));
         element = document.createElement('h' + level);
         appendInlineMarkdown(element, block.text);

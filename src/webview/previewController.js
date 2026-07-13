@@ -4,6 +4,7 @@ const path = require('node:path');
 const { KonnyakuError } = require('../errors/errorHandling');
 const { segmentMarkdown } = require('../markdown/segmentMarkdown');
 const { toRenderableBlocks } = require('../markdown/toRenderableBlocks');
+const { segmentGenericText } = require('../text/segmentGenericText');
 const { findBlockForLine, findBlockIdsForRange } = require('../tracking/blockMapping');
 const { createStaleResultGuard } = require('../tracking/staleResultGuard');
 const { translateBlocks } = require('../translation/translationService');
@@ -59,7 +60,7 @@ class PreviewController {
   }
 
   async followEditor(editor, force = false) {
-    if (!editor || editor.document.languageId !== 'markdown') {
+    if (!editor || !editor.document || typeof editor.document.getText !== 'function') {
       return;
     }
 
@@ -118,6 +119,7 @@ class PreviewController {
     this.current.document = document;
     const scheduled = {
       sourceKey: document.uri.toString(),
+      documentKey: documentIdentity(document),
       version: document.version,
       settingsKey: this.currentPreferenceKey(),
       document
@@ -131,6 +133,7 @@ class PreviewController {
       this.scheduledRefresh = undefined;
       if (
         this.isCurrentDocument(document)
+        && documentIdentity(document) === scheduled.documentKey
         && document.version === scheduled.version
         && this.currentPreferenceKey() === scheduled.settingsKey
       ) {
@@ -246,13 +249,24 @@ class PreviewController {
 
     const state = this.preferences.getState();
     const sourceKey = document.uri.toString();
-    const sourceChanged = !this.current || this.current.sourceKey !== sourceKey;
+    const documentKey = documentIdentity(document);
+    const sourceChanged = !this.current || this.current.documentKey !== documentKey;
     const version = document.version;
     const settingsKey = this.currentPreferenceKey();
     const sourceName = sourceDisplayName(document);
-    const token = this.guard.begin(sourceKey, version, settingsKey);
+    const token = this.guard.begin(documentKey, version, settingsKey);
 
-    this.current = { sourceKey, version, sourceName, document };
+    if (sourceChanged) {
+      this.setView({ type: 'loading', message: `Translating ${sourceName}…` });
+    }
+    this.current = {
+      sourceKey,
+      documentKey,
+      languageId: document.languageId,
+      version,
+      sourceName,
+      document
+    };
     if (sourceChanged) {
       this.blocks = [];
       this.lastRendered = undefined;
@@ -267,7 +281,9 @@ class PreviewController {
     this.sendState();
 
     const sourceText = document.getText();
-    const blocks = segmentMarkdown(sourceText);
+    const blocks = document.languageId === 'markdown'
+      ? segmentMarkdown(sourceText)
+      : segmentGenericText(sourceText, document.languageId);
     const keepRenderedView = Boolean(
       !sourceChanged
       && this.lastRendered
@@ -275,12 +291,12 @@ class PreviewController {
       && this.viewMessage
       && this.viewMessage.type === 'render'
     );
-    if (!keepRenderedView) {
+    if (!sourceChanged && !keepRenderedView) {
       this.setView({ type: 'loading', message: `Translating ${sourceName}…` });
     }
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
-    this.activeTranslation = { sourceKey, version, settingsKey, signal };
+    this.activeTranslation = { sourceKey, documentKey, version, settingsKey, signal };
 
     try {
       let provider;
@@ -307,7 +323,7 @@ class PreviewController {
       }
 
       this.blocks = translatedBlocks;
-      this.lastRendered = { sourceKey, version, settingsKey };
+      this.lastRendered = { sourceKey, documentKey, version, settingsKey };
       this.setView({
         type: 'render',
         blocks: toRenderableBlocks(translatedBlocks)
@@ -342,7 +358,7 @@ class PreviewController {
       && this.currentPreferenceKey() === settingsKey
       && this.guard.isCurrent(
         token,
-        this.current.sourceKey,
+        this.current.documentKey,
         this.current.version,
         settingsKey
       )
@@ -394,24 +410,28 @@ class PreviewController {
 
   isDocumentVersionHandled(document) {
     const sourceKey = document.uri.toString();
+    const documentKey = documentIdentity(document);
     const version = document.version;
     const settingsKey = this.currentPreferenceKey();
     return Boolean(
       (
         this.scheduledRefresh
         && this.scheduledRefresh.sourceKey === sourceKey
+        && this.scheduledRefresh.documentKey === documentKey
         && this.scheduledRefresh.version === version
         && this.scheduledRefresh.settingsKey === settingsKey
       )
       || (
         this.activeTranslation
         && this.activeTranslation.sourceKey === sourceKey
+        && this.activeTranslation.documentKey === documentKey
         && this.activeTranslation.version === version
         && this.activeTranslation.settingsKey === settingsKey
       )
       || (
         this.lastRendered
         && this.lastRendered.sourceKey === sourceKey
+        && this.lastRendered.documentKey === documentKey
         && this.lastRendered.version === version
         && this.lastRendered.settingsKey === settingsKey
       )
@@ -457,7 +477,11 @@ class PreviewController {
 
 function sourceDisplayName(document) {
   const uriPath = document.uri.fsPath || document.uri.path || document.uri.toString();
-  return path.basename(uriPath) || 'Markdown';
+  return path.basename(uriPath) || 'Text document';
+}
+
+function documentIdentity(document) {
+  return `${document.uri.toString()}\u0000${document.languageId}`;
 }
 
 module.exports = {

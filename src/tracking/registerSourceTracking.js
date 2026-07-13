@@ -1,15 +1,13 @@
 'use strict';
 
-function isMarkdownEditor(editor) {
-  return Boolean(editor && editor.document && editor.document.languageId === 'markdown');
-}
+const { isSupportedTextEditor } = require('./isSupportedTextEditor');
 
 function registerSourceTracking(vscode, previewController) {
   let visibleRangeTimer;
   let pendingVisibleEditor;
 
   const activeEditorSubscription = vscode.window.onDidChangeActiveTextEditor((editor) => {
-    if (previewController.isOpen() && isMarkdownEditor(editor)) {
+    if (previewController.isOpen() && isSupportedTextEditor(editor)) {
       void previewController.followEditor(editor);
     }
   });

@@ -15,7 +15,7 @@ const {
 
 async function translateBlocks(blocks, provider, options = {}) {
   if (!Array.isArray(blocks)) {
-    throw new TypeError('Markdown blocks must be an array.');
+    throw new TypeError('Translation blocks must be an array.');
   }
   if (!provider || typeof provider.translateBatch !== 'function') {
     throw new TypeError('Translation provider must implement translateBatch.');
@@ -147,10 +147,10 @@ function containsUnprotectedProse(text, tokens, target) {
 
 function validateBlock(block, blockIndex) {
   if (!block || (typeof block.id !== 'string' && typeof block.id !== 'number')) {
-    throw new TypeError(`Markdown block ${blockIndex} must have an id.`);
+    throw new TypeError(`Translation block ${blockIndex} must have an id.`);
   }
   if (typeof block.text !== 'string') {
-    throw new TypeError(`Markdown block ${blockIndex} must have text.`);
+    throw new TypeError(`Translation block ${blockIndex} must have text.`);
   }
 }
 

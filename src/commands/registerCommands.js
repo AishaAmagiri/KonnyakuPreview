@@ -1,18 +1,15 @@
 'use strict';
 
 const { KonnyakuError } = require('../errors/errorHandling');
-
-function isMarkdownEditor(editor) {
-  return Boolean(editor && editor.document && editor.document.languageId === 'markdown');
-}
+const { isSupportedTextEditor } = require('../tracking/isSupportedTextEditor');
 
 function registerCommands(vscode, dependencies) {
   const { previewController, keyStore, errorReporter } = dependencies;
 
   const open = vscode.commands.registerCommand('konnyakuPreview.open', async () => {
     const editor = vscode.window.activeTextEditor;
-    if (!isMarkdownEditor(editor)) {
-      errorReporter.report(new KonnyakuError('markdown-source-required'));
+    if (!isSupportedTextEditor(editor)) {
+      errorReporter.report(new KonnyakuError('text-editor-required'));
       return;
     }
 

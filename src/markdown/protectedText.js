@@ -106,6 +106,8 @@ function collectProtectedRanges(source) {
   addMatches(/<\/?[A-Za-z][^>]*>/g);
   addMatches(/https?:\/\/[^\s\]\[<>"']*[^\s\]\[<>.,;:!?"')]/gi);
   addMatches(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g);
+  addMatches(/(["'])(?:[A-Za-z]:\\|\\\\)[^"'\r\n<>|?*]+\1/g);
+  addMatches(/(["'])(?:~|\.{0,2})?\/[^"'\r\n<>]+\1/g);
   addMatches(/(?:[A-Za-z]:\\|\\\\)[^\s<>:"|?*]+/g);
   addMatches(/(?:~|\.{1,2})?\/(?:[\w.@+-]+\/)*[\w.@+-]+(?:\.[\w-]+)?/g);
   addMatches(/\b[\w.-]+\.(?:c|cc|cpp|cs|css|go|h|hpp|html|java|js|json|jsx|md|mjs|py|rb|rs|sh|toml|ts|tsx|txt|xml|yaml|yml)\b/gi);
