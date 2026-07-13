@@ -17,6 +17,10 @@ class PreviewController {
     this.keyStore = dependencies.keyStore;
     this.preferences = dependencies.preferences;
     this.errorReporter = dependencies.errorReporter;
+    this.createCloudProvider = dependencies.createCloudProvider || createCloudGoogleProvider;
+    this.createNormalProvider = dependencies.createNormalProvider || createNormalGoogleProvider;
+    this.setTimer = dependencies.setTimeout || setTimeout;
+    this.clearTimer = dependencies.clearTimeout || clearTimeout;
     this.guard = createStaleResultGuard();
     this.panel = undefined;
     this.panelSubscriptions = [];
@@ -26,7 +30,13 @@ class PreviewController {
     this.viewMessage = undefined;
     this.lastRevealMessage = undefined;
     this.lastHighlightMessage = { type: 'highlight', ids: [] };
+    this.visibleRanges = undefined;
+    this.selection = undefined;
     this.abortController = undefined;
+    this.activeTranslation = undefined;
+    this.editDebounceTimer = undefined;
+    this.scheduledRefresh = undefined;
+    this.lastRendered = undefined;
     this.disposed = false;
   }
 
@@ -59,8 +69,7 @@ class PreviewController {
       !force
       && this.current
       && this.current.sourceKey === sourceKey
-      && this.current.version === document.version
-      && !document.isDirty
+      && this.isDocumentVersionHandled(document)
     ) {
       this.syncVisibleRanges(editor.visibleRanges);
       this.syncSelection(editor.selection);
@@ -75,9 +84,10 @@ class PreviewController {
   }
 
   async refreshDocument(document) {
-    if (this.isCurrentDocument(document)) {
-      await this.translateDocument(document);
+    if (!this.isCurrentDocument(document) || this.isDocumentVersionHandled(document)) {
+      return;
     }
+    await this.translateDocument(document);
   }
 
   async refreshCurrentIfCloud() {
@@ -96,24 +106,41 @@ class PreviewController {
     }
   }
 
-  markDocumentDirty(document) {
-    if (!this.isCurrentDocument(document) || !document.isDirty) {
+  scheduleDocumentRefresh(document) {
+    if (!this.isCurrentDocument(document)) {
       return;
     }
 
+    this.clearScheduledRefresh();
     this.cancelActiveTranslation();
     this.guard.invalidate();
     this.current.version = document.version;
-    this.blocks = [];
-    this.lastRevealMessage = undefined;
-    this.lastHighlightMessage = { type: 'highlight', ids: [] };
-    this.setView({
-      type: 'error',
-      message: 'Save the Markdown source to refresh Konnyaku Preview.'
-    });
+    this.current.document = document;
+    const scheduled = {
+      sourceKey: document.uri.toString(),
+      version: document.version,
+      settingsKey: this.currentPreferenceKey(),
+      document
+    };
+    this.scheduledRefresh = scheduled;
+    this.editDebounceTimer = this.setTimer(() => {
+      this.editDebounceTimer = undefined;
+      if (this.scheduledRefresh !== scheduled) {
+        return;
+      }
+      this.scheduledRefresh = undefined;
+      if (
+        this.isCurrentDocument(document)
+        && document.version === scheduled.version
+        && this.currentPreferenceKey() === scheduled.settingsKey
+      ) {
+        void this.translateDocument(document);
+      }
+    }, 500);
   }
 
   syncVisibleRanges(visibleRanges) {
+    this.visibleRanges = visibleRanges;
     if (!Array.isArray(visibleRanges) || visibleRanges.length === 0) {
       return;
     }
@@ -128,6 +155,7 @@ class PreviewController {
   }
 
   syncSelection(selection) {
+    this.selection = selection;
     let ids = [];
     if (selection && !selection.isEmpty) {
       ids = findBlockIdsForRange(
@@ -213,38 +241,46 @@ class PreviewController {
 
   async translateDocument(document) {
     this.ensurePanel();
+    this.clearScheduledRefresh();
     this.cancelActiveTranslation();
 
     const state = this.preferences.getState();
     const sourceKey = document.uri.toString();
+    const sourceChanged = !this.current || this.current.sourceKey !== sourceKey;
     const version = document.version;
     const settingsKey = this.currentPreferenceKey();
     const sourceName = sourceDisplayName(document);
     const token = this.guard.begin(sourceKey, version, settingsKey);
 
     this.current = { sourceKey, version, sourceName, document };
-    this.blocks = [];
-    this.lastRevealMessage = undefined;
-    this.lastHighlightMessage = { type: 'highlight', ids: [] };
+    if (sourceChanged) {
+      this.blocks = [];
+      this.lastRendered = undefined;
+      this.lastRevealMessage = undefined;
+      this.lastHighlightMessage = { type: 'highlight', ids: [] };
+      this.visibleRanges = undefined;
+      this.selection = undefined;
+    }
     if (this.panel) {
       this.panel.title = `Konnyaku Preview: ${sourceName}`;
     }
     this.sendState();
 
-    if (document.isUntitled || document.isDirty) {
-      this.setView({
-        type: 'error',
-        message: 'Save the Markdown source to refresh Konnyaku Preview.'
-      });
-      return;
-    }
-
     const sourceText = document.getText();
     const blocks = segmentMarkdown(sourceText);
-    this.blocks = blocks;
-    this.setView({ type: 'loading', message: `Translating ${sourceName}…` });
+    const keepRenderedView = Boolean(
+      !sourceChanged
+      && this.lastRendered
+      && this.lastRendered.sourceKey === sourceKey
+      && this.viewMessage
+      && this.viewMessage.type === 'render'
+    );
+    if (!keepRenderedView) {
+      this.setView({ type: 'loading', message: `Translating ${sourceName}…` });
+    }
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
+    this.activeTranslation = { sourceKey, version, settingsKey, signal };
 
     try {
       let provider;
@@ -256,9 +292,9 @@ class PreviewController {
         if (!apiKey) {
           throw new KonnyakuError('credential-missing');
         }
-        provider = createCloudGoogleProvider(apiKey);
+        provider = this.createCloudProvider(apiKey);
       } else {
-        provider = createNormalGoogleProvider();
+        provider = this.createNormalProvider();
       }
 
       const translatedBlocks = await translateBlocks(blocks, provider, {
@@ -271,12 +307,17 @@ class PreviewController {
       }
 
       this.blocks = translatedBlocks;
+      this.lastRendered = { sourceKey, version, settingsKey };
       this.setView({
         type: 'render',
         blocks: toRenderableBlocks(translatedBlocks)
       });
-      if (this.lastRevealMessage) this.post(this.lastRevealMessage);
-      this.post(this.lastHighlightMessage);
+      if (this.visibleRanges) {
+        this.syncVisibleRanges(this.visibleRanges);
+      }
+      if (this.selection !== undefined) {
+        this.syncSelection(this.selection);
+      }
     } catch (error) {
       if (!this.isResultCurrent(token, document, settingsKey)) {
         return;
@@ -288,13 +329,15 @@ class PreviewController {
       if (this.abortController && this.abortController.signal === signal) {
         this.abortController = undefined;
       }
+      if (this.activeTranslation && this.activeTranslation.signal === signal) {
+        this.activeTranslation = undefined;
+      }
     }
   }
 
   isResultCurrent(token, document, settingsKey) {
     return Boolean(
       this.current
-      && !document.isDirty
       && document.version === this.current.version
       && this.currentPreferenceKey() === settingsKey
       && this.guard.isCurrent(
@@ -338,9 +381,45 @@ class PreviewController {
       this.abortController.abort();
       this.abortController = undefined;
     }
+    this.activeTranslation = undefined;
+  }
+
+  clearScheduledRefresh() {
+    if (this.editDebounceTimer !== undefined) {
+      this.clearTimer(this.editDebounceTimer);
+      this.editDebounceTimer = undefined;
+    }
+    this.scheduledRefresh = undefined;
+  }
+
+  isDocumentVersionHandled(document) {
+    const sourceKey = document.uri.toString();
+    const version = document.version;
+    const settingsKey = this.currentPreferenceKey();
+    return Boolean(
+      (
+        this.scheduledRefresh
+        && this.scheduledRefresh.sourceKey === sourceKey
+        && this.scheduledRefresh.version === version
+        && this.scheduledRefresh.settingsKey === settingsKey
+      )
+      || (
+        this.activeTranslation
+        && this.activeTranslation.sourceKey === sourceKey
+        && this.activeTranslation.version === version
+        && this.activeTranslation.settingsKey === settingsKey
+      )
+      || (
+        this.lastRendered
+        && this.lastRendered.sourceKey === sourceKey
+        && this.lastRendered.version === version
+        && this.lastRendered.settingsKey === settingsKey
+      )
+    );
   }
 
   handlePanelDisposed() {
+    this.clearScheduledRefresh();
     this.cancelActiveTranslation();
     this.guard.invalidate();
     this.panel = undefined;
@@ -350,6 +429,9 @@ class PreviewController {
     this.viewMessage = undefined;
     this.lastRevealMessage = undefined;
     this.lastHighlightMessage = { type: 'highlight', ids: [] };
+    this.visibleRanges = undefined;
+    this.selection = undefined;
+    this.lastRendered = undefined;
     for (const subscription of this.panelSubscriptions.splice(0)) {
       subscription.dispose();
     }
@@ -360,6 +442,7 @@ class PreviewController {
       return;
     }
     this.disposed = true;
+    this.clearScheduledRefresh();
     this.cancelActiveTranslation();
     this.guard.invalidate();
     if (this.panel) {

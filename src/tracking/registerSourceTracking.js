@@ -47,7 +47,7 @@ function registerSourceTracking(vscode, previewController) {
 
   const changeSubscription = vscode.workspace.onDidChangeTextDocument((event) => {
     if (previewController.isCurrentDocument(event.document)) {
-      previewController.markDocumentDirty(event.document);
+      previewController.scheduleDocumentRefresh(event.document);
     }
   });
 
