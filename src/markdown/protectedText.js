@@ -78,7 +78,8 @@ function restoreProtectedText(translated, tokens, options = {}) {
 
 function collectProtectedRanges(source) {
   const candidates = [];
-  const addMatches = (regularExpression, captureGroup) => {
+  const allCapsProseLines = collectAllCapsProseLineRanges(source);
+  const addMatches = (regularExpression, captureGroup, includeCandidate) => {
     regularExpression.lastIndex = 0;
     let match;
     while ((match = regularExpression.exec(source)) !== null) {
@@ -86,10 +87,14 @@ function collectProtectedRanges(source) {
       const value = match[groupIndex];
       if (value) {
         const relativeStart = groupIndex === 0 ? 0 : match[0].lastIndexOf(value);
-        candidates.push({
+        const candidate = {
           start: match.index + relativeStart,
-          end: match.index + relativeStart + value.length
-        });
+          end: match.index + relativeStart + value.length,
+          value
+        };
+        if (!includeCandidate || includeCandidate(candidate)) {
+          candidates.push(candidate);
+        }
       }
       if (match[0].length === 0) {
         regularExpression.lastIndex += 1;
@@ -98,7 +103,7 @@ function collectProtectedRanges(source) {
   };
 
   // Protect complete prompt/tag lists before their individual words are considered.
-  addMatches(/^[ \t]*[a-z0-9_][a-z0-9_ ]*(?:[ \t]*,[ \t]*[a-z0-9_][a-z0-9_ ]*)+[ \t]*$/gm);
+  addMatches(/^[ \t]*[a-z0-9_]+(?:[ \t]+[a-z0-9_]+){0,5}(?:[ \t]*,[ \t]*[a-z0-9_]+(?:[ \t]+[a-z0-9_]+){0,5})+[ \t]*$/gm);
   addMatches(/(`+)[\s\S]*?\1/g);
   addMatches(/!?\[[^\]\n]*\]\(([^)\n]+)\)/g, 1);
   addMatches(/^\s{0,3}\[[^\]\n]+\]:[ \t]*(\S+)/gm, 1);
@@ -112,10 +117,15 @@ function collectProtectedRanges(source) {
   addMatches(/(?:~|\.{1,2})?\/(?:[\w.@+-]+\/)*[\w.@+-]+(?:\.[\w-]+)?/g);
   addMatches(/\b[\w.-]+\.(?:c|cc|cpp|cs|css|go|h|hpp|html|java|js|json|jsx|md|mjs|py|rb|rs|sh|toml|ts|tsx|txt|xml|yaml|yml)\b/gi);
   addMatches(/"(?:\\.|[^"\\])*"(?=[ \t]*:)/g);
-  addMatches(/\b[A-Za-z_$][\w$]*(?=[ \t]*\()/g);
-  addMatches(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9_]{1,}|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)\b/g);
+  addMatches(/\b[A-Za-z_$][\w$]*(?=\()/g);
+  addMatches(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+)\b/g);
+  addMatches(/\b[A-Z][A-Z0-9_]{1,}\b/g, 0, (candidate) => (
+    /[_\d]/u.test(candidate.value)
+    || !isInsideRange(candidate, allCapsProseLines)
+  ));
   addMatches(/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[A-Za-z0-9:_-]+\b/g);
-  addMatches(/\b(?:git|gh|docker|kubectl|node|python3?|pip3?|cargo|go|dotnet|code)\s+[A-Za-z0-9][A-Za-z0-9:_-]*(?:\s+--?[A-Za-z0-9][A-Za-z0-9-]*)*/g);
+  addMatches(/\b(?:git|gh|docker|kubectl|node|python3?|pip3?|cargo|go|dotnet)\s+[A-Za-z0-9][A-Za-z0-9:_-]*(?:\s+--?[A-Za-z0-9][A-Za-z0-9-]*)*/g);
+  addMatches(/(^|[\r\n]|\b(?:run|using|execute)[ \t]+)(code[ \t]+[A-Za-z0-9][A-Za-z0-9:_.\\/-]*(?:[ \t]+--?[A-Za-z0-9][A-Za-z0-9-]*)*)/g, 2);
   addMatches(/(^|[\s(])(--?[A-Za-z0-9][A-Za-z0-9-]*)\b/g, 2);
   addMatches(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);/gi);
   addMatches(/\\[\\`*_[\]{}()#+.!>|~-]/g);
@@ -133,6 +143,27 @@ function collectProtectedRanges(source) {
     }
   }
   return selected;
+}
+
+function collectAllCapsProseLineRanges(source) {
+  const ranges = [];
+  const lines = /[^\r\n]+/gu;
+  let match;
+
+  while ((match = lines.exec(source)) !== null) {
+    const value = match[0];
+    const uppercaseWords = value.match(/\b[A-Z]{2,}\b/gu) || [];
+    if (uppercaseWords.length >= 2 && !/[a-z]/u.test(value)) {
+      ranges.push({ start: match.index, end: match.index + value.length });
+    }
+  }
+  return ranges;
+}
+
+function isInsideRange(candidate, ranges) {
+  return ranges.some((range) => (
+    candidate.start >= range.start && candidate.end <= range.end
+  ));
 }
 
 function createProtectedTokenAllocator(reservedSources = []) {
