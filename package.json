@@ -1,0 +1,76 @@
+{
+  "name": "konnyaku-preview",
+  "displayName": "Konnyaku Preview",
+  "description": "A VS Code extension for read-only translation previews of text-editor documents.",
+  "version": "1.0.0",
+  "publisher": "AishaAmagiri",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "files": [
+    "src",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onCommand:konnyakuPreview.open",
+    "onCommand:konnyakuPreview.setGoogleBasicApiKey",
+    "onCommand:konnyakuPreview.deleteGoogleBasicApiKey"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "konnyakuPreview.open",
+        "title": "Konnyaku Preview: Open",
+        "category": "Konnyaku Preview",
+        "icon": {
+          "light": "assets/konnyaku-light.svg",
+          "dark": "assets/konnyaku-dark.svg"
+        }
+      },
+      {
+        "command": "konnyakuPreview.setGoogleBasicApiKey",
+        "title": "Konnyaku Preview: Set Google Basic API Key",
+        "category": "Konnyaku Preview"
+      },
+      {
+        "command": "konnyakuPreview.deleteGoogleBasicApiKey",
+        "title": "Konnyaku Preview: Delete Google Basic API Key",
+        "category": "Konnyaku Preview"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "konnyakuPreview.open",
+          "group": "navigation@100"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Konnyaku Preview",
+      "properties": {
+        "konnyakuPreview.targetLanguages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "ja",
+            "en"
+          ],
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Target languages shown in the Konnyaku Preview language selector."
+        }
+      }
+    }
+  }
+}
