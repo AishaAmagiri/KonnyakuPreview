@@ -1,37 +1,62 @@
-# KonnyakuPreview
+# Konnyaku Preview
 
-KonnyakuPreview is a VS Code Markdown extension for a read-only translated
-reading view. It never writes to the source Markdown document.
+VS Codeの通常テキストエディタで開いている文書を、原本を書き換えずに翻訳プレビューする拡張機能です。
 
-## Workflow
+- Markdownは構造を保ったプレビューとして表示
+- `.txt`、ログ、JSON、YAML、JavaScriptなどは汎用テキスト表示
+- コード、識別子、JSONキー、コマンド、パス、URLなどを可能な限り原文のまま保護
+- 原文の未保存編集にもdebounce付きで追従
+- 原本ファイルは変更しない
 
-Run **Konnyaku Preview: Open** from a Markdown editor or use the editor-title
-action. A separate Konnyaku Preview webview opens beside the source while VS
-Code's built-in Markdown Preview remains untouched.
+## VSIXからインストール
 
-The webview follows the active saved Markdown source. Source scrolling reveals
-the corresponding translated block, and a source selection highlights the
-matching block. Translation is command-triggered and refreshes when the active
-source changes or the current source is saved; it does not translate every
-keystroke.
+1. VS Codeで拡張機能ビューを開く。
+2. 拡張機能ビュー右上の `...` をクリックする。
+3. **VSIX からのインストール...** を選ぶ。
+4. `KonnyakuPreview-0.1.0.vsix` を選ぶ。
+5. VS Codeに再読み込みを求められた場合は再読み込みする。
 
-Compact controls in the preview select:
+PowerShellやExtension Development Hostを毎回起動する必要はありません。
 
-- target language: `ja` (default), `en`, `ko`, `zh-CN`, or `zh-TW`
-- mode: `normal` (default, no API key) or `cloud`
+## 使い方
 
-`normal` uses a Google Translate-compatible public endpoint. `cloud` uses
-Google Cloud Translation Basic v2 and reads its API key only from VS Code
-SecretStorage. Use **Konnyaku Preview: Set Google Basic API Key** and
-**Konnyaku Preview: Delete Google Basic API Key** to manage it. Secret values
-are not shown in the preview or logs.
+1. VS Codeの通常テキストエディタで翻訳したい文書を開く。
+2. エディター右上のこんにゃくアイコンを押す。
+3. 右側に開く **Konnyaku Preview** で言語とモードを選ぶ。
 
-## Source layout
+コマンドパレットから **Konnyaku Preview: Open** を実行しても開けます。
 
-The extension is plain JavaScript. VS Code loads `src/extension.js` directly;
-there is no TypeScript compiler, generated runtime folder, dependency install,
-or bundling step.
+### 言語
 
-Task 031 automated checks cover batching, protected-value restoration,
-stale-result rejection, source-range mapping, and runtime JavaScript syntax.
-Manual VS Code workflow verification is intentionally a separate step.
+初期設定は次の2言語です。
+
+- `ja`: 日本語
+- `en`: 英語
+
+表示する言語はVS Code設定の `konnyakuPreview.targetLanguages` で変更できます。
+
+### 翻訳モード
+
+- `normal`: APIキーなしで使う通常モード
+- `cloud`: Google Cloud Translation Basic v2を使うモード
+
+`cloud` のAPIキーは次のコマンドでVS Code SecretStorageへ保存・削除します。
+
+- **Konnyaku Preview: Set Google Basic API Key**
+- **Konnyaku Preview: Delete Google Basic API Key**
+
+APIキーはプレビューやログへ表示しません。
+
+## 追従とハイライト
+
+- 原文エディタをスクロールすると、対応する翻訳ブロックへ追従します。
+- 原文エディタで文字列を選択すると、対応する翻訳ブロックを水色でハイライトします。
+- Markdownでは、VS Code通常プレビューのスクロールが原文へ反映される設定の場合、原文を経由してKonnyaku Previewも追従します。
+
+現在、VS Code通常Markdownプレビュー内で選択した文字列をKonnyaku Previewへ直接伝える公開APIがないため、その青い選択範囲はKonnyaku Previewへ連携しません。ハイライトには原文エディタ側の選択を使ってください。
+
+## 開発構成
+
+ランタイムはJavaScriptです。VS Codeが `src/extension.js` を直接読み込むため、利用時のTypeScriptコンパイル、bundle、`npm install` は不要です。
+
+開発用テストは `.development` にあり、配布VSIXには含まれません。
