@@ -1,62 +1,62 @@
 # Konnyaku Preview
 
-VS Codeの通常テキストエディタで開いている文書を、原本を書き換えずに翻訳プレビューする拡張機能です。
+A VS Code extension for read-only translation previews of documents opened in the normal text editor.
 
-- Markdownは構造を保ったプレビューとして表示
-- `.txt`、ログ、JSON、YAML、JavaScriptなどは汎用テキスト表示
-- コード、識別子、JSONキー、コマンド、パス、URLなどを可能な限り原文のまま保護
-- 原文の未保存編集にもdebounce付きで追従
-- 原本ファイルは変更しない
+- Renders Markdown with its structure preserved.
+- Uses a generic text view for `.txt`, logs, JSON, YAML, JavaScript, and other text documents.
+- Preserves source code, identifiers, JSON keys, commands, file paths, URLs, and other protected values where possible.
+- Follows unsaved source edits with a debounced live refresh.
+- Never modifies the original source file.
 
-## VSIXからインストール
+## Install from a VSIX
 
-1. VS Codeで拡張機能ビューを開く。
-2. 拡張機能ビュー右上の `...` をクリックする。
-3. **VSIX からのインストール...** を選ぶ。
-4. `KonnyakuPreview-0.1.0.vsix` を選ぶ。
-5. VS Codeに再読み込みを求められた場合は再読み込みする。
+1. Open the Extensions view in VS Code.
+2. Select the `...` menu in the upper-right corner of the Extensions view.
+3. Select **Install from VSIX...**.
+4. Choose `KonnyakuPreview-0.1.0.vsix`.
+5. Reload VS Code if prompted.
 
-PowerShellやExtension Development Hostを毎回起動する必要はありません。
+You do not need to launch PowerShell or an Extension Development Host each time you use the extension.
 
-## 使い方
+## Usage
 
-1. VS Codeの通常テキストエディタで翻訳したい文書を開く。
-2. エディター右上のこんにゃくアイコンを押す。
-3. 右側に開く **Konnyaku Preview** で言語とモードを選ぶ。
+1. Open the document you want to translate in VS Code's normal text editor.
+2. Select the Konnyaku icon in the editor title bar.
+3. Choose a language and mode in the **Konnyaku Preview** panel that opens to the side.
 
-コマンドパレットから **Konnyaku Preview: Open** を実行しても開けます。
+You can also run **Konnyaku Preview: Open** from the Command Palette.
 
-### 言語
+### Languages
 
-初期設定は次の2言語です。
+The default target languages are:
 
-- `ja`: 日本語
-- `en`: 英語
+- `ja`: Japanese
+- `en`: English
 
-表示する言語はVS Code設定の `konnyakuPreview.targetLanguages` で変更できます。
+You can change the languages shown in the selector with the `konnyakuPreview.targetLanguages` VS Code setting.
 
-### 翻訳モード
+### Translation modes
 
-- `normal`: APIキーなしで使う通常モード
-- `cloud`: Google Cloud Translation Basic v2を使うモード
+- `normal`: the default mode, which does not require an API key
+- `cloud`: Google Cloud Translation Basic v2
 
-`cloud` のAPIキーは次のコマンドでVS Code SecretStorageへ保存・削除します。
+Use the following commands to store or remove the `cloud` API key in VS Code SecretStorage:
 
 - **Konnyaku Preview: Set Google Basic API Key**
 - **Konnyaku Preview: Delete Google Basic API Key**
 
-APIキーはプレビューやログへ表示しません。
+The API key is never displayed in the preview or logs.
 
-## 追従とハイライト
+## Following and highlighting
 
-- 原文エディタをスクロールすると、対応する翻訳ブロックへ追従します。
-- 原文エディタで文字列を選択すると、対応する翻訳ブロックを水色でハイライトします。
-- Markdownでは、VS Code通常プレビューのスクロールが原文へ反映される設定の場合、原文を経由してKonnyaku Previewも追従します。
+- Scrolling the source editor reveals the corresponding translated block.
+- Selecting text in the source editor highlights the corresponding translated block in cyan.
+- For Markdown, when VS Code is configured to synchronize built-in preview scrolling with the source editor, Konnyaku Preview follows through the source editor.
 
-現在、VS Code通常Markdownプレビュー内で選択した文字列をKonnyaku Previewへ直接伝える公開APIがないため、その青い選択範囲はKonnyaku Previewへ連携しません。ハイライトには原文エディタ側の選択を使ってください。
+VS Code does not expose a public API for forwarding text selections from its built-in Markdown Preview to another extension. Therefore, the blue text selection in the built-in preview is not mirrored in Konnyaku Preview. Select text in the source editor when you need the corresponding-block highlight.
 
-## 開発構成
+## Development
 
-ランタイムはJavaScriptです。VS Codeが `src/extension.js` を直接読み込むため、利用時のTypeScriptコンパイル、bundle、`npm install` は不要です。
+The runtime is plain JavaScript. VS Code loads `src/extension.js` directly, so using the extension does not require TypeScript compilation, bundling, or `npm install`.
 
-開発用テストは `.development` にあり、配布VSIXには含まれません。
+Development-only checks live under `.development` and are excluded from the packaged VSIX.
