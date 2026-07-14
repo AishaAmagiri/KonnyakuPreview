@@ -54,9 +54,3 @@ The API key is never displayed in the preview or logs.
 - For Markdown, when VS Code is configured to synchronize built-in preview scrolling with the source editor, Konnyaku Preview follows through the source editor.
 
 VS Code does not expose a public API for forwarding text selections from its built-in Markdown Preview to another extension. Therefore, the blue text selection in the built-in preview is not mirrored in Konnyaku Preview. Select text in the source editor when you need the corresponding-block highlight.
-
-## Development
-
-The runtime is plain JavaScript. VS Code loads `src/extension.js` directly, so using the extension does not require TypeScript compilation, bundling, or `npm install`.
-
-Development-only checks live under `.development` and are excluded from the packaged VSIX.
