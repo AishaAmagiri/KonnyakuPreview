@@ -4,6 +4,7 @@
   "description": "A VS Code extension for read-only translation previews of text-editor documents.",
   "version": "1.0.0",
   "publisher": "AishaAmagiri",
+  "license": "MIT",
   "private": true,
   "engines": {
     "vscode": "^1.96.0"
@@ -14,7 +15,8 @@
   "files": [
     "src",
     "assets",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "main": "./src/extension.js",
   "activationEvents": [
