@@ -2,7 +2,7 @@
   "name": "konnyaku-preview",
   "displayName": "Konnyaku Preview",
   "description": "A VS Code extension for read-only translation previews of text-editor documents.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "AishaAmagiri",
   "private": true,
   "engines": {
