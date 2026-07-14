@@ -11,6 +11,11 @@
   "categories": [
     "Other"
   ],
+  "files": [
+    "src",
+    "assets",
+    "README.md"
+  ],
   "main": "./src/extension.js",
   "activationEvents": [
     "onCommand:konnyakuPreview.open",
