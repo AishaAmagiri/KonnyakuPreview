@@ -1,6 +1,9 @@
 'use strict';
 
 const { KonnyakuError } = require('../../errors/errorHandling');
+const {
+  isProtectedValueTransport
+} = require('../protectedValueTransport');
 
 const TRANSLATE_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 const MAX_CHARACTERS = 4000;
@@ -18,11 +21,15 @@ function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
     maxBlocks: MAX_BLOCKS,
     maxCharacters: MAX_CHARACTERS,
 
-    getBatchCharacterCount(texts, protectedTokenGroups) {
+    getBatchCharacterCount(texts, protectedTokenGroups, protectedValueTransport) {
       validateTexts(texts);
       const tokenGroups = normalizeProtectedTokenGroups(texts, protectedTokenGroups);
-      const preparedTexts = wrapProtectedTokens(texts, tokenGroups);
-      return countCharacters(joinWithSeparators(preparedTexts).text);
+      const request = createProtectedRequest(
+        texts,
+        tokenGroups,
+        protectedValueTransport
+      );
+      return getMaximumProviderRequestCharacterCount(request.providerTexts);
     },
 
     async translateBatch(texts, options = {}) {
@@ -37,55 +44,111 @@ function createNormalGoogleProvider(fetchImpl = globalThis.fetch) {
       }
 
       const tokenGroups = normalizeProtectedTokenGroups(texts, options.protectedTokens);
-      const preparedTexts = wrapProtectedTokens(texts, tokenGroups);
-      const joined = joinWithSeparators(preparedTexts);
-      if (countCharacters(joined.text) > MAX_CHARACTERS) {
-        throw new KonnyakuError('invalid-request');
-      }
-      const url = new URL(TRANSLATE_ENDPOINT);
-      url.searchParams.set('client', 'gtx');
-      url.searchParams.set('sl', 'auto');
-      url.searchParams.set('tl', options.target);
-      url.searchParams.set('dt', 't');
-      url.searchParams.set('q', joined.text);
-
-      let response;
-
-      try {
-        response = await fetchImpl(url.toString(), {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': USER_AGENT,
-          },
-          redirect: 'error',
-          signal: options.signal,
-        });
-      } catch {
-        throw new KonnyakuError(
-          options.signal && options.signal.aborted
-            ? 'request-cancelled'
-            : 'translation-request-failed',
-        );
+      const request = createProtectedRequest(
+        texts,
+        tokenGroups,
+        options.protectedValueTransport
+      );
+      if (request.providerTexts.length === 0) {
+        return request.restore([]);
       }
 
-      if (!response || response.ok !== true) {
-        throw new KonnyakuError('translation-request-failed');
+      const providerTextBatches = createProviderTextBatches(request.providerTexts);
+      const translatedBatches = [];
+      for (const batch of providerTextBatches) {
+        translatedBatches.push(await translateProviderTextBatch(batch, {
+          fetchImpl,
+          target: options.target,
+          signal: options.signal
+        }));
       }
-
-      let payload;
-
-      try {
-        payload = await response.json();
-      } catch {
-        throw new KonnyakuError('translation-response-invalid');
-      }
-
-      const translatedText = readNormalTranslation(payload);
-      return splitTranslatedText(translatedText, joined.separators, texts.length)
-        .map((text) => removeProtectedTokenWrappers(text));
+      return request.restore(translatedBatches.flat());
     },
   });
+}
+
+async function translateProviderTextBatch(texts, options) {
+  const joined = joinWithSeparators(texts);
+  if (texts.length > MAX_BLOCKS || countCharacters(joined.text) > MAX_CHARACTERS) {
+    throw new KonnyakuError('invalid-request');
+  }
+
+  const url = new URL(TRANSLATE_ENDPOINT);
+  url.searchParams.set('client', 'gtx');
+  url.searchParams.set('sl', 'auto');
+  url.searchParams.set('tl', options.target);
+  url.searchParams.set('dt', 't');
+  url.searchParams.set('q', joined.text);
+
+  let response;
+  try {
+    response = await options.fetchImpl(url.toString(), {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': USER_AGENT,
+      },
+      redirect: 'error',
+      signal: options.signal,
+    });
+  } catch {
+    throw new KonnyakuError(
+      options.signal && options.signal.aborted
+        ? 'request-cancelled'
+        : 'translation-request-failed',
+    );
+  }
+
+  if (!response || response.ok !== true) {
+    throw new KonnyakuError('translation-request-failed');
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new KonnyakuError('translation-response-invalid');
+  }
+
+  const translatedText = readNormalTranslation(payload);
+  return splitTranslatedText(translatedText, joined.separators, texts.length);
+}
+
+function createProviderTextBatches(texts) {
+  const batches = [];
+  let currentBatch = [];
+
+  for (const text of texts) {
+    const candidate = [...currentBatch, text];
+    if (
+      candidate.length > MAX_BLOCKS
+      || countCharacters(joinWithSeparators(candidate).text) > MAX_CHARACTERS
+    ) {
+      if (currentBatch.length === 0) {
+        throw new KonnyakuError('invalid-request');
+      }
+      batches.push(currentBatch);
+      currentBatch = [text];
+      if (countCharacters(joinWithSeparators(currentBatch).text) > MAX_CHARACTERS) {
+        throw new KonnyakuError('invalid-request');
+      }
+    } else {
+      currentBatch = candidate;
+    }
+  }
+
+  if (currentBatch.length > 0) {
+    batches.push(currentBatch);
+  }
+  return batches;
+}
+
+function getMaximumProviderRequestCharacterCount(texts) {
+  const batches = createProviderTextBatches(texts);
+  return batches.reduce((maximum, batch) => Math.max(
+    maximum,
+    countCharacters(joinWithSeparators(batch).text)
+  ), 0);
 }
 
 function normalizeProtectedTokenGroups(texts, protectedTokenGroups) {
@@ -106,32 +169,28 @@ function normalizeProtectedTokenGroups(texts, protectedTokenGroups) {
   return protectedTokenGroups;
 }
 
-function wrapProtectedTokens(texts, protectedTokenGroups) {
-  return texts.map((text, textIndex) => {
-    let preparedText = text;
-    for (const token of protectedTokenGroups[textIndex]) {
-      const firstPosition = preparedText.indexOf(token);
-      if (
-        firstPosition < 0
-        || preparedText.indexOf(token, firstPosition + token.length) !== -1
-      ) {
-        throw new KonnyakuError('invalid-request');
-      }
-      preparedText = preparedText.replace(
-        token,
-        () => `<span translate="no">${token}</span>`
-      );
-    }
-    return preparedText;
-  });
-}
-
-function removeProtectedTokenWrappers(text) {
-  const unwrappedText = text.replace(/<\/?span\b[^>]*>/giu, '');
-  if (/&lt;\/?span\b/iu.test(unwrappedText)) {
-    throw new KonnyakuError('translation-response-invalid');
+function createProtectedRequest(texts, protectedTokenGroups, protectedValueTransport) {
+  if (isProtectedValueTransport(protectedValueTransport)) {
+    return protectedValueTransport.createRequest(texts, protectedTokenGroups);
   }
-  return unwrappedText;
+  if (protectedTokenGroups.some((group) => group.length > 0)) {
+    throw new KonnyakuError('invalid-request');
+  }
+
+  const providerTexts = Object.freeze([...texts]);
+  return Object.freeze({
+    providerTexts,
+    restore(translatedTexts) {
+      if (
+        !Array.isArray(translatedTexts)
+        || translatedTexts.length !== providerTexts.length
+        || translatedTexts.some((text) => typeof text !== 'string')
+      ) {
+        throw new KonnyakuError('translation-response-invalid');
+      }
+      return translatedTexts;
+    }
+  });
 }
 
 function joinWithSeparators(texts) {

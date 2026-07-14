@@ -1,6 +1,12 @@
 'use strict';
 
+const {
+  ProtectedValueIntegrityError,
+  isProtectedValueIntegrityCode
+} = require('../markdown/protectedText');
+
 const DEFAULT_ERROR_CODE = 'unexpected';
+const RECOVERY_ACTIONS = new Set(['split', 'retry', 'exhausted']);
 
 const ERROR_MESSAGES = Object.freeze({
   'text-editor-required': 'Open a document in VS Code\'s normal text editor before running Konnyaku Preview.',
@@ -20,7 +26,7 @@ const ERROR_MESSAGES = Object.freeze({
 });
 
 class KonnyakuError extends Error {
-  constructor(code = DEFAULT_ERROR_CODE) {
+  constructor(code = DEFAULT_ERROR_CODE, diagnostic) {
     const safeCode = Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code)
       ? code
       : DEFAULT_ERROR_CODE;
@@ -28,6 +34,9 @@ class KonnyakuError extends Error {
     super(ERROR_MESSAGES[safeCode]);
     this.name = 'KonnyakuError';
     this.code = safeCode;
+    this.diagnostic = safeCode === 'translation-response-invalid'
+      ? normalizeProtectedDiagnostic(diagnostic)
+      : undefined;
   }
 }
 
@@ -46,6 +55,7 @@ function createErrorReporter(vscode, outputChannel) {
 
       if (outputChannel && typeof outputChannel.appendLine === 'function') {
         outputChannel.appendLine(`[${safeError.code}] ${safeError.message}`);
+        appendProtectedDiagnostic(outputChannel, safeError.diagnostic);
       }
 
       return vscode.window.showErrorMessage(
@@ -56,9 +66,74 @@ function createErrorReporter(vscode, outputChannel) {
 }
 
 function getSafeError(error) {
-  return error instanceof KonnyakuError
-    ? new KonnyakuError(error.code)
-    : new KonnyakuError(DEFAULT_ERROR_CODE);
+  if (error instanceof KonnyakuError) {
+    return new KonnyakuError(error.code, error.diagnostic);
+  }
+  if (error instanceof ProtectedValueIntegrityError) {
+    return new KonnyakuError('translation-response-invalid', {
+      reason: error.code,
+      recovery: []
+    });
+  }
+  return new KonnyakuError(DEFAULT_ERROR_CODE);
+}
+
+function normalizeProtectedDiagnostic(diagnostic) {
+  if (!diagnostic || !isProtectedValueIntegrityCode(diagnostic.reason)) {
+    return undefined;
+  }
+
+  const recovery = Array.isArray(diagnostic.recovery)
+    ? diagnostic.recovery.map(normalizeRecoveryEvent).filter(Boolean)
+    : [];
+  return Object.freeze({
+    reason: diagnostic.reason,
+    recovery: Object.freeze(recovery)
+  });
+}
+
+function normalizeRecoveryEvent(event) {
+  if (
+    !event
+    || !isProtectedValueIntegrityCode(event.reason)
+    || !RECOVERY_ACTIONS.has(event.action)
+    || !Number.isInteger(event.batchItemCount)
+    || event.batchItemCount < 1
+    || !Number.isInteger(event.splitDepth)
+    || event.splitDepth < 0
+    || !Number.isInteger(event.retryAttempt)
+    || event.retryAttempt < 0
+  ) {
+    return undefined;
+  }
+
+  return Object.freeze({
+    reason: event.reason,
+    action: event.action,
+    batchItemCount: event.batchItemCount,
+    splitDepth: event.splitDepth,
+    retryAttempt: event.retryAttempt
+  });
+}
+
+function appendProtectedDiagnostic(outputChannel, diagnostic) {
+  if (!diagnostic) {
+    return;
+  }
+  if (diagnostic.recovery.length === 0) {
+    outputChannel.appendLine(`[${diagnostic.reason}] action=rejected`);
+    return;
+  }
+
+  for (const event of diagnostic.recovery) {
+    outputChannel.appendLine(
+      `[${event.reason}] action=${event.action}`
+      + ` batchItemCount=${event.batchItemCount}`
+      + ` splitDepth=${event.splitDepth}`
+      + ` retryAttempt=${event.retryAttempt}`
+      + ` exhausted=${event.action === 'exhausted'}`
+    );
+  }
 }
 
 module.exports = {

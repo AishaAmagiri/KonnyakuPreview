@@ -2,6 +2,32 @@
 
 const PROTECTED_TOKEN_PREFIX = '%0';
 const TOKEN_SUFFIX = '%';
+const PROTECTED_VALUE_INTEGRITY_CODES = Object.freeze({
+  MISSING: 'protected-value-missing',
+  DUPLICATE: 'protected-value-duplicate',
+  REORDERED: 'protected-value-reordered',
+  CROSS_OWNED: 'protected-value-cross-owned'
+});
+const PROTECTED_VALUE_INTEGRITY_MESSAGES = Object.freeze({
+  [PROTECTED_VALUE_INTEGRITY_CODES.MISSING]: 'Translation omitted a protected value.',
+  [PROTECTED_VALUE_INTEGRITY_CODES.DUPLICATE]: 'Translation duplicated a protected value.',
+  [PROTECTED_VALUE_INTEGRITY_CODES.REORDERED]: 'Translation reordered protected values.',
+  [PROTECTED_VALUE_INTEGRITY_CODES.CROSS_OWNED]: (
+    'Translation moved a protected value across blocks or chunks.'
+  )
+});
+
+class ProtectedValueIntegrityError extends Error {
+  constructor(code) {
+    if (!isProtectedValueIntegrityCode(code)) {
+      throw new TypeError('Protected-value integrity code is invalid.');
+    }
+
+    super(PROTECTED_VALUE_INTEGRITY_MESSAGES[code]);
+    this.name = 'ProtectedValueIntegrityError';
+    this.code = code;
+  }
+}
 
 function protectText(source, tokenAllocator) {
   if (typeof source !== 'string') {
@@ -58,13 +84,13 @@ function restoreProtectedText(translated, tokens, options = {}) {
     }
     const firstPosition = translated.indexOf(token.placeholder);
     if (firstPosition === -1) {
-      throw new Error('Translation omitted a protected value.');
+      throw new ProtectedValueIntegrityError(PROTECTED_VALUE_INTEGRITY_CODES.MISSING);
     }
     if (translated.indexOf(token.placeholder, firstPosition + token.placeholder.length) !== -1) {
-      throw new Error('Translation duplicated a protected value.');
+      throw new ProtectedValueIntegrityError(PROTECTED_VALUE_INTEGRITY_CODES.DUPLICATE);
     }
     if (!allowReordered && firstPosition < previousPosition) {
-      throw new Error('Translation reordered protected values.');
+      throw new ProtectedValueIntegrityError(PROTECTED_VALUE_INTEGRITY_CODES.REORDERED);
     }
     previousPosition = firstPosition;
   }
@@ -191,8 +217,15 @@ function isTokenAllocator(value) {
   return Boolean(value && typeof value.allocate === 'function');
 }
 
+function isProtectedValueIntegrityCode(value) {
+  return Object.values(PROTECTED_VALUE_INTEGRITY_CODES).includes(value);
+}
+
 module.exports = {
+  PROTECTED_VALUE_INTEGRITY_CODES,
+  ProtectedValueIntegrityError,
   createProtectedTokenAllocator,
+  isProtectedValueIntegrityCode,
   protectText,
   restoreProtectedText
 };
