@@ -110,6 +110,36 @@ function createWebviewHtml(webview) {
     a { color: var(--vscode-textLink-foreground); text-decoration: none; }
     a:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
     hr { border: 0; border-top: 1px solid var(--vscode-panel-border); margin: 1.5em 0; }
+    .table-scroll {
+      max-width: 100%;
+      margin: 0.75em 0;
+      overflow-x: auto;
+    }
+    .markdown-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+    }
+    .markdown-table th,
+    .markdown-table td {
+      min-width: 4em;
+      padding: 0.35em 0.65em;
+      border: 1px solid var(--vscode-panel-border);
+      vertical-align: top;
+    }
+    .markdown-table th {
+      color: var(--vscode-editor-foreground);
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      font-weight: 600;
+    }
+    .markdown-table tr.block.selection-highlight > th,
+    .markdown-table tr.block.selection-highlight > td {
+      color: var(--vscode-editor-selectionForeground, var(--vscode-editor-foreground));
+      background: var(--vscode-editor-selectionBackground);
+    }
+    .markdown-table tr.block.selection-highlight > :first-child {
+      box-shadow: inset 3px 0 var(--vscode-focusBorder);
+    }
   </style>
 </head>
 <body>
@@ -210,7 +240,67 @@ function createWebviewHtml(webview) {
       appendTextWithBreaks(parent, text.slice(cursor));
     }
 
+    function sourceIdsFor(block) {
+      const sourceIds = Array.isArray(block.sourceIds) ? block.sourceIds : [block.id];
+      return sourceIds.filter((id) => typeof id === 'string' && id.length > 0);
+    }
+
+    function mappedSourceIds(element) {
+      const aliases = String(element.dataset.blockIds || '').split(/\\s+/).filter(Boolean);
+      if (element.dataset.blockId && !aliases.includes(element.dataset.blockId)) {
+        aliases.unshift(element.dataset.blockId);
+      }
+      return aliases;
+    }
+
+    function setBlockMapping(element, block) {
+      const sourceIds = sourceIdsFor(block);
+      element.id = block.id;
+      element.dataset.blockId = block.id;
+      element.dataset.blockIds = sourceIds.join(' ');
+      element.classList.add('block');
+      if (sourceIds.some((id) => highlightedIds.has(id))) {
+        element.classList.add('selection-highlight');
+      }
+    }
+
+    function tableAlignment(block, index) {
+      const alignment = Array.isArray(block.alignments) ? block.alignments[index] : null;
+      return alignment === 'left' || alignment === 'center' || alignment === 'right'
+        ? alignment
+        : '';
+    }
+
+    function createTableRow(block, row, cellTag) {
+      const element = document.createElement('tr');
+      for (let index = 0; index < row.cells.length; index += 1) {
+        const cell = document.createElement(cellTag);
+        if (cellTag === 'th') cell.scope = 'col';
+        const alignment = tableAlignment(block, index);
+        if (alignment) cell.style.textAlign = alignment;
+        appendInlineMarkdown(cell, row.cells[index]);
+        element.append(cell);
+      }
+      setBlockMapping(element, row);
+      return element;
+    }
+
+    function createTableBlock(block) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'table-scroll';
+      const table = document.createElement('table');
+      table.className = 'markdown-table';
+      const head = document.createElement('thead');
+      head.append(createTableRow(block, block.header, 'th'));
+      const body = document.createElement('tbody');
+      for (const row of block.body) body.append(createTableRow(block, row, 'td'));
+      table.append(head, body);
+      wrapper.append(table);
+      return wrapper;
+    }
+
     function createBlock(block) {
+      if (block.kind === 'table') return createTableBlock(block);
       let element;
       if (block.kind === 'genericLine') {
         element = document.createElement('div');
@@ -244,10 +334,7 @@ function createWebviewHtml(webview) {
         element = document.createElement('p');
         appendInlineMarkdown(element, block.text);
       }
-      element.id = block.id;
-      element.dataset.blockId = block.id;
-      element.classList.add('block');
-      if (highlightedIds.has(block.id)) element.classList.add('selection-highlight');
+      setBlockMapping(element, block);
       return element;
     }
 
@@ -261,8 +348,18 @@ function createWebviewHtml(webview) {
     function setHighlight(ids) {
       highlightedIds = new Set(Array.isArray(ids) ? ids : []);
       for (const element of documentRoot.querySelectorAll('[data-block-id]')) {
-        element.classList.toggle('selection-highlight', highlightedIds.has(element.dataset.blockId));
+        const highlighted = mappedSourceIds(element).some((id) => highlightedIds.has(id));
+        element.classList.toggle('selection-highlight', highlighted);
       }
+    }
+
+    function findBlockElement(id) {
+      const direct = document.getElementById(id);
+      if (direct) return direct;
+      for (const element of documentRoot.querySelectorAll('[data-block-id]')) {
+        if (mappedSourceIds(element).includes(id)) return element;
+      }
+      return undefined;
     }
 
     window.addEventListener('message', (event) => {
@@ -284,7 +381,7 @@ function createWebviewHtml(webview) {
         status.className = 'status error';
         status.textContent = message.message || 'Translation failed.';
       } else if (message.type === 'reveal') {
-        const element = document.getElementById(message.id);
+        const element = findBlockElement(message.id);
         if (element) element.scrollIntoView({ block: 'start', behavior: 'auto' });
       } else if (message.type === 'highlight') {
         setHighlight(message.ids);
