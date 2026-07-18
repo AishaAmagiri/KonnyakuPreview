@@ -20,6 +20,9 @@ const {
 const {
   createProtectedValueTransport
 } = require('./protectedValueTransport');
+const {
+  createTableCellTranslationPlan
+} = require('./tableCellTranslation');
 
 async function translateBlocks(blocks, provider, options = {}) {
   if (!Array.isArray(blocks)) {
@@ -35,12 +38,33 @@ async function translateBlocks(blocks, provider, options = {}) {
   const maxCharacters = getProviderLimit(provider.maxCharacters, HARD_MAX_CHARACTERS);
   const blockParts = blocks.map(() => []);
   const requestItems = [];
+  const tablePlansByBlockIndex = new Map();
   const tokenAllocator = createProtectedTokenAllocator(blocks.map((block) => block.text));
 
-  blocks.forEach((block, blockIndex) => {
+  for (let blockIndex = 0; blockIndex < blocks.length;) {
+    const block = blocks[blockIndex];
     validateBlock(block, blockIndex);
+
+    const tablePlan = createTableCellTranslationPlan(blocks, blockIndex, {
+      target,
+      tokenAllocator
+    });
+    if (tablePlan) {
+      for (let tableBlockIndex = blockIndex; tableBlockIndex < tablePlan.nextIndex; tableBlockIndex += 1) {
+        tablePlansByBlockIndex.set(tableBlockIndex, tablePlan);
+        validateBlock(blocks[tableBlockIndex], tableBlockIndex);
+      }
+      for (const part of tablePlan.requestParts) {
+        blockParts[part.blockIndex].push(part);
+        requestItems.push(part);
+      }
+      blockIndex = tablePlan.nextIndex;
+      continue;
+    }
+
     if (!block.translatable || block.text.length === 0) {
-      return;
+      blockIndex += 1;
+      continue;
     }
 
     const chunks = splitTextSafely(block.text, maxCharacters);
@@ -62,7 +86,8 @@ async function translateBlocks(blocks, provider, options = {}) {
         requestItems.push(part);
       }
     });
-  });
+    blockIndex += 1;
+  }
 
   const allProtectedPlaceholders = blockParts.flatMap((parts) => (
     parts.flatMap((part) => part.tokens.map((token) => token.placeholder))
@@ -85,7 +110,7 @@ async function translateBlocks(blocks, provider, options = {}) {
       protectedValueTransport
     )
     : undefined;
-  const batches = createBatches(requestItems, {
+  const batches = createGroupedBatches(requestItems, {
     maxBlocks,
     maxCharacters,
     getBatchCharacterCount
@@ -117,6 +142,14 @@ async function translateBlocks(blocks, provider, options = {}) {
   });
 
   return blocks.map((block, blockIndex) => {
+    const tablePlan = tablePlansByBlockIndex.get(blockIndex);
+    if (tablePlan) {
+      return {
+        ...block,
+        translatedText: tablePlan.reconstruct(blockIndex)
+      };
+    }
+
     const parts = blockParts[blockIndex];
     const translatedText = parts.length === 0
       ? block.text
@@ -210,6 +243,23 @@ function getProviderLimit(value, hardMaximum) {
     throw new RangeError('Provider batch limits must be positive integers.');
   }
   return Math.min(value, hardMaximum);
+}
+
+function createGroupedBatches(requestItems, options) {
+  const groups = [];
+  const groupByKey = new Map();
+
+  for (const item of requestItems) {
+    const key = item.batchGroup || 'default';
+    if (!groupByKey.has(key)) {
+      const group = [];
+      groupByKey.set(key, group);
+      groups.push(group);
+    }
+    groupByKey.get(key).push(item);
+  }
+
+  return groups.flatMap((group) => createBatches(group, options));
 }
 
 function throwIfAborted(signal) {
