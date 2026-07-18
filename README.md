@@ -13,7 +13,7 @@ A VS Code extension for read-only translation previews of documents opened in th
 1. Open the Extensions view in VS Code.
 2. Select the `...` menu in the upper-right corner of the Extensions view.
 3. Select **Install from VSIX...**.
-4. Choose `KonnyakuPreview-1.0.2.vsix`.
+4. Choose `KonnyakuPreview-1.0.3.vsix`.
 5. Reload VS Code if prompted.
 
 You do not need to launch PowerShell or an Extension Development Host each time you use the extension.
